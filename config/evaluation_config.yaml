@@ -2,7 +2,7 @@
 eval_run_name: "NIH_ViT_ATS_CDSP_Final_Evaluation" # Name for output files
 
 # Path to the specific model checkpoint to evaluate
-checkpoint_path: "/content/results/checkpoints/finetuned/NIH_ViT_ATS_CDSP_Finetune_best_earlystop.pth"
+checkpoint_path: "/content/drive/MyDrive/checkpoints/Finetune/NIH_ViT_ATS_CDSP_Finetune_best_earlystop.pth"
 
 # Definition of the model architecture that was trained.
 # This should match the config used during its training, especially `architecture_class` and structure.
@@ -26,8 +26,9 @@ test_data:
     #train_list_csv: '/content/data/NIH_Sample_Stratified/NIH_Sample_Stratified/sample_nih.csv' # Path to test CSV
     #image_dir: '/content/data/NIH_Sample_Stratified/NIH_Sample_Stratified/images_train/'
     
-    test_list_csv: '/content/data/NIH_Sample_Stratified/NIH_Sample_Stratified/sample_nih_valid.csv' # Path to test CSV
-    image_dir: '/content/data/NIH_Sample_Stratified/NIH_Sample_Stratified/images_valid/'
+    test_list_csv: '/content/dataset/data/NIH/test.csv' # Path to test CSV
+    # CHANGE THIS LINE:
+    test_image_dir: '/content/dataset/data/NIH/images/test/' # <--- Changed from 'image_dir' to 'test_image_dir'
     # For CheXpert example:
     # test_list_csv: '/path/to/CheXpert-v1.0/valid.csv' # (if valid is used as test)
     # image_dir_root: '/path/to/CheXpert-v1.0/'
