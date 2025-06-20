@@ -10,21 +10,56 @@ from omegaconf import OmegaConf
 import shutil
 import logging 
 
+# NEW IMPORT for CosineAnnealingWarmRestarts
+from torch.optim.lr_scheduler import ReduceLROnPlateau, CosineAnnealingWarmRestarts
+
+
 # Assuming these are correctly set up in your project structure
 from src.data_processing.data_loader import get_data_loaders
 from src.models.custom_vit_ats import SelfSupervisedViTWithATS
 from src.models.custom_resnet_ats import ResNetWithATS
 from src.evaluation.metrics import calculate_metrics
 from src.utils import setup_logging, EarlyStopping
-# Assuming train_utils is in the same package or correctly imported
+
+# Explicitly import save_checkpoint and load_pretrained_weights with aliases
+# from your train_utils.py file.
 try:
-    from .train_utils import save_checkpoint, load_pretrained_weights
+    from .train_utils import save_checkpoint as util_save_checkpoint, load_pretrained_weights as util_load_pretrained_weights
 except ImportError:
-    # Fallback for direct script execution if .train_utils fails
-    from src.train_utils import save_checkpoint, load_pretrained_weights
+    # Fallback for direct script execution if .train_utils fails (e.g., when running from root)
+    from src.train_utils import save_checkpoint as util_save_checkpoint, load_pretrained_weights as util_load_pretrained_weights
 
 import warnings
 warnings.simplefilter(action='ignore', category=FutureWarning)
+
+# --- Function to Calculate Positive Weights ---
+def calculate_pos_weights(dataloader, num_classes, logger, device):
+    """
+    Calculates pos_weight for BCEWithLogitsLoss for each class.
+    pos_weight = total_negative_samples / total_positive_samples for each class.
+    This is suitable for multi-label classification.
+    """
+    logger.info("Calculating positive weights for BCEWithLogitsLoss from training data...")
+    positive_counts = torch.zeros(num_classes, dtype=torch.float, device=device)
+    total_samples = 0
+
+    for _, labels in tqdm(dataloader, desc="Counting class labels for pos_weight"):
+        labels = labels.to(device)
+        positive_counts += torch.sum(labels, dim=0)
+        total_samples += labels.size(0)
+
+    negative_counts = total_samples - positive_counts
+
+    pos_weights = torch.zeros(num_classes, dtype=torch.float, device=device)
+    for i in range(num_classes):
+        if positive_counts[i] > 0:
+            pos_weights[i] = negative_counts[i] / positive_counts[i]
+        else:
+            pos_weights[i] = 1.0 
+            logger.warning(f"Class {i} has zero positive samples in the training set. Setting pos_weight to 1.0.")
+
+    logger.info(f"Calculated pos_weights (device={device}): {pos_weights.tolist()}")
+    return pos_weights
 
 
 def finetune_main(config_path, resume_from_checkpoint=None):
@@ -34,14 +69,12 @@ def finetune_main(config_path, resume_from_checkpoint=None):
     logger = setup_logging(os.path.join(config['logging']['log_dir'], 'finetune.log'))
     logger.info(f"Resume from checkpoint path provided: {resume_from_checkpoint if resume_from_checkpoint else 'None'}")
 
-
     # Set up device
     device = torch.device("cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu")
     logger.info(f"Using device: {device}")
     logger.info(f"CUDA Available: {torch.cuda.is_available()}")
     if device.type == 'mps':
         logger.info(f"MPS Available: {torch.backends.mps.is_available()}")
-
 
     # --- Data Loaders ---
     train_loader, val_loader, _, disease_labels = get_data_loaders(
@@ -92,42 +125,49 @@ def finetune_main(config_path, resume_from_checkpoint=None):
 
     # --- Loss Function ---
     pos_weight = None
-    if config['finetune']['loss'].get('use_class_balancing', False) and hasattr(train_loader.dataset, 'get_class_weights'):
-        pos_weight = train_loader.dataset.get_class_weights().to(device)
-        logger.info(f"Using class balancing with positive weights: {pos_weight}")
+    if config['finetune']['loss'].get('use_class_balancing', False):
+        pos_weight = calculate_pos_weights(train_loader, num_classes, logger, device)
+        logger.info(f"Using class balancing with positive weights for BCEWithLogitsLoss.")
+    else:
+        logger.info("Class balancing is disabled. BCEWithLogitsLoss will be used without pos_weight.")
 
     criterion = nn.BCEWithLogitsLoss(pos_weight=pos_weight)
 
     # --- Optimizer and Scheduler ---
     optimizer = optim.AdamW(model.parameters(), lr=config['finetune']['optimizer']['lr'], weight_decay=config['finetune']['optimizer']['weight_decay'])
     scheduler_type = config['finetune']['scheduler'].get('type', 'ReduceLROnPlateau')
+    
+    scheduler = None
     if scheduler_type == 'ReduceLROnPlateau':
-        scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
+        scheduler_params = config['finetune']['scheduler']['params'].get('ReduceLROnPlateau', {})
+        scheduler = ReduceLROnPlateau(
             optimizer,
-            mode=config['finetune']['scheduler'].get('mode', 'max'),
-            factor=config['finetune']['scheduler'].get('factor', 0.1),
-            patience=config['finetune']['scheduler']['patience'],
-            min_lr=config['finetune']['scheduler'].get('min_lr', 1e-7),
-            verbose=config['finetune']['scheduler'].get('verbose', True)
+            mode=scheduler_params.get('mode', 'max'),
+            factor=scheduler_params.get('factor', 0.1),
+            patience=scheduler_params.get('patience', 5),
+            min_lr=scheduler_params.get('min_lr', 1e-7),
+            verbose=scheduler_params.get('verbose', True)
         )
-    elif scheduler_type == 'CosineAnnealingLR':
-        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
+        logger.info(f"Using ReduceLROnPlateau LR scheduler with params: {scheduler_params}")
+    elif scheduler_type == 'CosineAnnealingWarmRestarts':
+        scheduler_params = config['finetune']['scheduler']['params'].get('CosineAnnealingWarmRestarts', {})
+        scheduler = CosineAnnealingWarmRestarts(
             optimizer,
-            T_max=config['finetune']['epochs'],
-            eta_min=config['finetune']['optimizer']['lr'] * 0.01
+            T_0=scheduler_params.get('T_0', 10),
+            T_mult=scheduler_params.get('T_mult', 2),
+            eta_min=scheduler_params.get('eta_min', config['finetune']['optimizer']['lr'] * 0.01)
         )
+        logger.info(f"Using CosineAnnealingWarmRestarts LR scheduler with params: {scheduler_params}")
     else:
-        raise ValueError(f"Unsupported scheduler type: {scheduler_type}")
+        logger.warning(f"Unsupported scheduler type: {scheduler_type}. No LR scheduler will be used.")
 
     # Initialize GradScaler
     scaler = torch.amp.GradScaler(enabled=config['finetune']['use_amp'] and device.type == 'cuda')
 
     # --- Checkpoint Loading and Resumption Logic ---
-    start_epoch = 0 # Initialize start_epoch
-    best_val_metric = -float('inf') # Initialize with negative infinity for 'max' mode
+    start_epoch = 0
+    best_val_metric = -float('inf')
 
-    # Determine evaluation threshold strategy from config (for calculate_metrics)
-    # Default to 'optimal_per_class' if not specified in config
     evaluation_threshold_strategy = config.get('model', {}).get('evaluation_threshold', 'optimal_per_class')
     logger.info(f"Using evaluation threshold strategy for validation: {evaluation_threshold_strategy}")
 
@@ -137,41 +177,32 @@ def finetune_main(config_path, resume_from_checkpoint=None):
             logger.info(f"Attempting to resume fine-tuning from checkpoint: {resume_from_checkpoint}")
             
             try:
-                # Load the entire checkpoint dictionary (no monkey patching needed with proper PyTorch versions)
                 checkpoint = torch.load(resume_from_checkpoint, map_location='cpu') 
                 
                 logger.debug(f"Loaded checkpoint keys: {checkpoint.keys()}")
 
-                # If model is DataParallel, get the underlying module for state_dict loading
                 current_model_module = model.module if isinstance(model, torch.nn.DataParallel) else model
                 
-                # Load model state dict
                 if 'model_state_dict' in checkpoint:
                     current_model_module.load_state_dict(checkpoint['model_state_dict'])
                     logger.info("Model state loaded successfully from checkpoint.")
                 else:
                     logger.warning("Model state_dict not found in checkpoint. Model will train from its current state (potentially from scratch or pre-trained CDSP).")
-                    # If model_state_dict is missing, it's a critical warning. You might want to raise an error or handle
-                    # it by falling back to initial CDSP weights if they exist. For now, it proceeds.
                 
-                # Load optimizer state dict
                 if 'optimizer_state_dict' in checkpoint:
                     optimizer.load_state_dict(checkpoint['optimizer_state_dict'])
                     logger.info("Optimizer state loaded successfully.")
                 else:
                     logger.warning("Optimizer state not found in checkpoint. Optimizer will start from scratch.")
 
-                # Load scheduler state dict
                 if 'scheduler_state_dict' in checkpoint and scheduler is not None:
                     scheduler.load_state_dict(checkpoint['scheduler_state_dict'])
                     logger.info("Scheduler state loaded successfully.")
                 else:
                     logger.warning("Scheduler state not found in checkpoint or scheduler is None. Skipping scheduler state load.")
 
-                # Set start_epoch for the training loop
                 start_epoch = checkpoint.get('epoch', 0) 
                 
-                # Load best_val_metric from checkpoint if available
                 if 'best_val_metric' in checkpoint:
                     best_val_metric = checkpoint['best_val_metric']
                     logger.info(f"Loaded best_val_metric from checkpoint: {best_val_metric:.4f}")
@@ -180,7 +211,7 @@ def finetune_main(config_path, resume_from_checkpoint=None):
 
                 logger.info(f"Resuming fine-tuning from epoch {start_epoch + 1} (checkpoint was saved at end of epoch {start_epoch}).")
                 
-            except FileNotFoundError: # This should be caught by os.path.exists() before. Redundant but harmless.
+            except FileNotFoundError:
                 logger.error(f"Checkpoint file not found at {resume_from_checkpoint}. Starting fine-tuning from scratch.")
                 start_epoch = 0
                 best_val_metric = -float('inf')
@@ -195,16 +226,14 @@ def finetune_main(config_path, resume_from_checkpoint=None):
                 start_epoch = 0
                 best_val_metric = -float('inf')
 
-        else: # The provided resume_from_checkpoint path does not exist
+        else:
             logger.warning(f"Provided resume_from_checkpoint path '{resume_from_checkpoint}' not found. Starting fine-tuning from scratch.")
-            # If resume fails, still try to load initial CDSP weights if specified
             if config['finetune']['pretrained_cdsp_path']:
                 if model_architecture_class == 'SelfSupervisedViTWithATS':
                     logger.info(f"Attempting to load initial CDSP pretrained weights from: {config['finetune']['pretrained_cdsp_path']}")
                     current_model_module = model.module if isinstance(model, torch.nn.DataParallel) else model
                     try:
-                        # Assuming load_pretrained_weights loads only model state_dict
-                        load_pretrained_weights(current_model_module, config['finetune']['pretrained_cdsp_path'], module_key='model_state_dict', main_logger=logger)
+                        util_load_pretrained_weights(current_model_module, config['finetune']['pretrained_cdsp_path'], module_key='model_state_dict', main_logger=logger)
                         logger.info("CDSP pretrained weights loaded successfully.")
                     except Exception as e:
                         logger.error(f"Error loading initial CDSP pretrained weights from {config['finetune']['pretrained_cdsp_path']}: {e}")
@@ -212,15 +241,14 @@ def finetune_main(config_path, resume_from_checkpoint=None):
                     logger.warning(f"CDSP pretrained path specified for {model_architecture_class}, but currently only ViT models are supported for CDSP weight loading here.")
             else:
                 logger.info("No CDSP pretrained weights or fine-tuning checkpoint specified. Model will train from scratch or Timm default.")
-    else: # If no resume_from_checkpoint is provided, load initial pretrained CDSP weights
+    else:
         logger.info("No fine-tuning checkpoint specified. Checking for initial CDSP pre-trained weights.")
         if config['finetune']['pretrained_cdsp_path']:
             if model_architecture_class == 'SelfSupervisedViTWithATS':
                 logger.info(f"Loading initial CDSP pretrained weights from: {config['finetune']['pretrained_cdsp_path']}")
                 current_model_module = model.module if isinstance(model, torch.nn.DataParallel) else model
                 try:
-                    # Assuming load_pretrained_weights loads only model state_dict
-                    load_pretrained_weights(current_model_module, config['finetune']['pretrained_cdsp_path'], module_key='model_state_dict', main_logger=logger)
+                    util_load_pretrained_weights(current_model_module, config['finetune']['pretrained_cdsp_path'], module_key='model_state_dict', main_logger=logger)
                     logger.info("CDSP pretrained weights loaded successfully.")
                 except Exception as e:
                     logger.error(f"Error loading initial CDSP pretrained weights from {config['finetune']['pretrained_cdsp_path']}: {e}")
@@ -230,21 +258,24 @@ def finetune_main(config_path, resume_from_checkpoint=None):
             logger.info("No CDSP pretrained weights or fine-tuning checkpoint specified. Model will train from scratch or Timm default.")
 
     # Wrap model with DataParallel *after* loading initial/resumed weights and moving to device
-    if torch.cuda.device_count() > 1 and device.type == 'cuda': # Only use DataParallel if on CUDA and multiple GPUs
+    if torch.cuda.device_count() > 1 and device.type == 'cuda':
         logger.info(f"Using {torch.cuda.device_count()} GPUs with DataParallel.")
         model = torch.nn.DataParallel(model)
 
     # If early_stopping is enabled, initialize it
     early_stopping = None
     if config['finetune']['early_stopping']['patience'] > 0:
-        early_stopping = EarlyStopping(patience=config['finetune']['early_stopping']['patience'],
-                                       verbose=True,
-                                       delta=config['finetune']['early_stopping']['delta'],
-                                       path=os.path.join(config['results']['checkpoint_dir'], f"{config['experiment_name']}_best_earlystop.pth"),
-                                       trace_func=logger.info,
-                                       drive_backup_dir=config['results'].get('drive_backup_checkpoint_dir'))
-        # If resuming, update early_stopping with the best_val_metric loaded
-        early_stopping.best_score = best_val_metric # This line is good!
+        early_stopping_mode = config['finetune']['early_stopping'].get('mode', 'max')
+        early_stopping = EarlyStopping(
+            patience=config['finetune']['early_stopping']['patience'],
+            verbose=True,
+            delta=config['finetune']['early_stopping']['delta'],
+            path=os.path.join(config['results']['checkpoint_dir'], f"{config['experiment_name']}_best_earlystop.pth"),
+            trace_func=logger.info,
+            drive_backup_dir=config['results'].get('drive_backup_checkpoint_dir'),
+            mode=early_stopping_mode
+        )
+        early_stopping.best_score = best_val_metric
 
 
     # --- Training & Validation Loop ---
@@ -264,10 +295,10 @@ def finetune_main(config_path, resume_from_checkpoint=None):
             
             with torch.amp.autocast(device_type='cuda', enabled=config['finetune']['use_amp'] and device.type == 'cuda'):
                 outputs = model(images)
-                loss = criterion(outputs, labels.float()) # Ensure labels are float32 for BCEWithLogitsLoss
+                loss = criterion(outputs, labels.float())
 
             if isinstance(model, torch.nn.DataParallel):
-                loss = loss.mean() # If DataParallel, loss is a tensor with loss per GPU, take mean
+                loss = loss.mean()
 
             scaler.scale(loss).backward()
             scaler.step(optimizer)
@@ -280,13 +311,13 @@ def finetune_main(config_path, resume_from_checkpoint=None):
         logger.info(f"Epoch {epoch+1} Train Loss: {avg_train_loss:.4f}, Current LR: {optimizer.param_groups[0]['lr']:.6f}")
 
         # Validation
-        model.eval() # Set model to evaluation mode
+        model.eval()
         all_preds = []
         all_targets = []
         total_val_loss = 0
 
         progress_bar_val = tqdm(val_loader, desc=f"Epoch {epoch+1}/{config['finetune']['epochs']} [Val]", leave=False)
-        with torch.no_grad(): # Disable gradient calculations for validation
+        with torch.no_grad():
             for images, labels in progress_bar_val:
                 images, labels = images.to(device, non_blocking=True), labels.to(device, non_blocking=True)
                 
@@ -298,7 +329,7 @@ def finetune_main(config_path, resume_from_checkpoint=None):
                     loss = loss.mean()
                 total_val_loss += loss.item()
 
-                preds = torch.sigmoid(outputs) # Apply sigmoid to get probabilities
+                preds = torch.sigmoid(outputs)
                 all_preds.append(preds.cpu().numpy())
                 all_targets.append(labels.cpu().numpy())
 
@@ -306,48 +337,52 @@ def finetune_main(config_path, resume_from_checkpoint=None):
         all_preds = np.concatenate(all_preds, axis=0)
         all_targets = np.concatenate(all_targets, axis=0)
 
-        # Calculate evaluation metrics using the configured strategy
         val_metrics = calculate_metrics(all_targets, all_preds, disease_labels, threshold=evaluation_threshold_strategy)
-        val_auc_macro = val_metrics.get('auc_macro', 0.0) # Ensure AUC macro is retrieved
+        val_auc_macro = val_metrics.get('auc_macro', 0.0)
 
         logger.info(f"Epoch {epoch+1} Val Loss: {avg_val_loss:.4f}, Val AUC Macro: {val_auc_macro:.4f}")
         for k, v in val_metrics.items():
             if isinstance(v, float) or isinstance(v, list):
                 if isinstance(v, float):
                     logger.info(f"  {k}: {v:.4f}")
-                else: # For list of values (e.g., per-class metrics)
+                else:
                     logger.info(f"  {k}: {v}")
 
 
-        # Scheduler step (after validation metrics are calculated)
-        if scheduler_type == 'ReduceLROnPlateau':
-            scheduler.step(val_auc_macro)
-        else: # For CosineAnnealingLR (steps every epoch)
-            scheduler.step()
+        # Scheduler step
+        if scheduler is not None:
+            if isinstance(scheduler, ReduceLROnPlateau):
+                scheduler.step(val_auc_macro)
+            elif isinstance(scheduler, CosineAnnealingWarmRestarts):
+                scheduler.step()
+            logger.info(f"Current LR after scheduler step: {optimizer.param_groups[0]['lr']:.6f}")
 
-        # Save checkpoint (consider save_freq for periodic saves, and always save last)
-        # Get the actual model module if DataParallel is used
+
         current_model_module_to_save = model.module if isinstance(model, torch.nn.DataParallel) else model
         
         checkpoint_dir = config['results']['checkpoint_dir']
         os.makedirs(checkpoint_dir, exist_ok=True)
 
-        # Always save 'last' checkpoint
+        # --- Save 'last' checkpoint ---
         last_checkpoint_name = f"{config['experiment_name']}_last.pth"
         last_checkpoint_path = os.path.join(checkpoint_dir, last_checkpoint_name)
-        save_checkpoint({
-            'epoch': epoch + 1, # Save the epoch that *just completed*
-            'model_state_dict': current_model_module_to_save.state_dict(),
-            'optimizer_state_dict': optimizer.state_dict(),
-            'scheduler_state_dict': scheduler.state_dict(),
-            'best_val_metric': best_val_metric, # Always save current best_val_metric
-            'disease_labels': disease_labels,
-            'config': OmegaConf.to_container(config, resolve=True) # Save resolved config
-        }, is_best=False, filename=last_checkpoint_path)
+        util_save_checkpoint( # Use the imported utility
+            state={
+                'epoch': epoch + 1,
+                'model_state_dict': current_model_module_to_save.state_dict(),
+                'optimizer_state_dict': optimizer.state_dict(),
+                'scheduler_state_dict': scheduler.state_dict() if scheduler is not None else None,
+                'best_val_metric': best_val_metric,
+                'disease_labels': disease_labels,
+                'config': OmegaConf.to_container(config, resolve=True)
+            },
+            is_best=False, # This is NOT the best, explicitly set to False
+            filename=last_checkpoint_path
+        )
         logger.info(f"Last model checkpoint saved locally to {last_checkpoint_path}")
 
         drive_backup_dir = config['results'].get('drive_backup_checkpoint_dir')
-        if drive_backup_dir: # Only attempt backup if dir is specified
+        if drive_backup_dir:
             try:
                 os.makedirs(drive_backup_dir, exist_ok=True)
                 drive_backup_path_full = os.path.join(drive_backup_dir, last_checkpoint_name)
@@ -356,20 +391,24 @@ def finetune_main(config_path, resume_from_checkpoint=None):
             except Exception as e:
                 logger.warning(f"Could not back up '{last_checkpoint_name}' to Google Drive. Error: {e}")
 
-        # Save specific epoch checkpoint based on save_freq
-        save_freq = config['finetune'].get('save_freq', 10) # Get save frequency from config, default 10
+        # --- Save 'epoch' checkpoints at defined frequency ---
+        save_freq = config['finetune'].get('save_freq', 10)
         if (epoch + 1) % save_freq == 0 or (epoch + 1) == config['finetune']['epochs']:
             epoch_checkpoint_name = f"{config['experiment_name']}_epoch_{epoch + 1}.pth"
             epoch_checkpoint_path = os.path.join(checkpoint_dir, epoch_checkpoint_name)
-            save_checkpoint({
-                'epoch': epoch + 1,
-                'model_state_dict': current_model_module_to_save.state_dict(),
-                'optimizer_state_dict': optimizer.state_dict(),
-                'scheduler_state_dict': scheduler.state_dict(),
-                'best_val_metric': best_val_metric,
-                'disease_labels': disease_labels,
-                'config': OmegaConf.to_container(config, resolve=True)
-            }, is_best=False, filename=epoch_checkpoint_path)
+            util_save_checkpoint( # Use the imported utility
+                state={
+                    'epoch': epoch + 1,
+                    'model_state_dict': current_model_module_to_save.state_dict(),
+                    'optimizer_state_dict': optimizer.state_dict(),
+                    'scheduler_state_dict': scheduler.state_dict() if scheduler is not None else None,
+                    'best_val_metric': best_val_metric,
+                    'disease_labels': disease_labels,
+                    'config': OmegaConf.to_container(config, resolve=True)
+                },
+                is_best=False, # This is NOT the best, explicitly set to False
+                filename=epoch_checkpoint_path
+            )
             logger.info(f"Checkpoint saved locally at epoch {epoch+1} to {epoch_checkpoint_path}")
 
             if drive_backup_dir:
@@ -381,43 +420,25 @@ def finetune_main(config_path, resume_from_checkpoint=None):
                 except Exception as e:
                     logger.warning(f"Could not back up '{epoch_checkpoint_name}' to Google Drive. Error: {e}")
 
-        # Logic for saving the BEST model (based on val_auc_macro)
-        if val_auc_macro > best_val_metric: # For 'max' mode, if current is better than best
-            best_val_metric = val_auc_macro # Update best metric
-            # Save the new best model checkpoint
-            best_checkpoint_name = f"{config['experiment_name']}_best.pth"
-            best_checkpoint_path = os.path.join(checkpoint_dir, best_checkpoint_name)
-            save_checkpoint({
-                'epoch': epoch + 1,
-                'model_state_dict': current_model_module_to_save.state_dict(),
-                'optimizer_state_dict': optimizer.state_dict(),
-                'scheduler_state_dict': scheduler.state_dict(),
-                'best_val_metric': best_val_metric,
-                'disease_labels': disease_labels,
-                'config': OmegaConf.to_container(config, resolve=True)
-            }, is_best=True, filename=best_checkpoint_path) # is_best=True will typically copy to 'best' name
-            logger.info(f"New best validation AUC Macro: {best_val_metric:.4f}. Best model checkpoint saved locally to {best_checkpoint_path}")
-
-            if drive_backup_dir:
-                try:
-                    os.makedirs(drive_backup_dir, exist_ok=True)
-                    drive_backup_path_full = os.path.join(drive_backup_dir, best_checkpoint_name)
-                    shutil.copy(best_checkpoint_path, drive_backup_path_full)
-                    logger.info(f"Successfully backed up '{best_checkpoint_name}' to Google Drive.")
-                except Exception as e:
-                    logger.warning(f"Could not back up '{best_checkpoint_name}' to Google Drive. Error: {e}")
-
+        # --- Logic for tracking and saving the BEST model (handled by EarlyStopping) ---
+        if val_auc_macro > best_val_metric + config['finetune']['early_stopping']['delta']: # Use delta for comparison
+            best_val_metric = val_auc_macro
+            logger.info(f"New best validation AUC Macro: {best_val_metric:.4f}.")
+            # The actual saving of the best model is handled by the EarlyStopping object
+            # within its __call__ method if an improvement is detected.
+            
         # Early stopping check
         if early_stopping:
+            # The EarlyStopping object is responsible for saving the best model if improved.
             early_stopping(val_auc_macro, current_model_module_to_save, epoch)
             if early_stopping.early_stop:
                 logger.info("Early stopping triggered.")
-                break # Exit the training loop
+                break
 
 
     logger.info(f"Fine-tuning finished. Best Val AUC Macro achieved: {best_val_metric:.4f}")
-    # Return path to the best model checkpoint that was saved
-    return os.path.join(config['results']['checkpoint_dir'], f"{config['experiment_name']}_best.pth")
+    # Return path to the best model checkpoint that was saved by EarlyStopping
+    return os.path.join(config['results']['checkpoint_dir'], f"{config['experiment_name']}_best_earlystop.pth")
 
 
 if __name__ == '__main__':
@@ -429,10 +450,8 @@ if __name__ == '__main__':
                              "If not provided, training starts from `pretrained_cdsp_path` or scratch.")
     args = parser.parse_args()
 
-    # Pass the new resume_from_checkpoint argument to the main function
     final_best_model_path = finetune_main(args.config_path, args.resume_from_checkpoint)
 
-    # Re-initialize logger for final print, as finetune_main might have completed.
     try:
         temp_config = OmegaConf.load(args.config_path)
         final_logger = setup_logging(os.path.join(temp_config['logging']['log_dir'], 'finetune.log'), level=logging.INFO)

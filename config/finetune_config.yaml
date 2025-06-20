@@ -1,5 +1,5 @@
 # src/configs/finetune_config.yaml
-experiment_name: "NIH_ViT_ATS_CDSP_Finetune" # Used for checkpoint naming
+experiment_name: "NIH_ViT_ATS_CDSP_Finetune_Improved" # Changed name to reflect improvements
 
 model:
   name: 'vit_base_patch16_224'
@@ -10,9 +10,7 @@ model:
     suppression_ratio: 0.6
     locations: [2, 5, 8]
   global_pool: 'cls'
-  # --- ADD THIS NEW LINE ---
   evaluation_threshold: 'optimal_per_class' # Or a fixed float like 0.5 if preferred
-  # -------------------------
 
 data:
   dataset_name: 'NIH'
@@ -26,31 +24,38 @@ data:
 
 finetune:
   batch_size: 32
-  epochs: 80
+  epochs: 80 # Can keep this, early stopping will manage
   use_amp: True
   pretrained_cdsp_path: '/content/cdsp_pretrained_epoch_100.pth'
   label_smoothing_epsilon: 0.1
   save_freq: 5
   optimizer:
-    lr: 0.0005
+    lr: 0.00005 # Adjusted learning rate, typically lower for fine-tuning
     weight_decay: 0.001
   scheduler:
-    type: "ReduceLROnPlateau" # New
-    mode: "max" # New
-    factor: 0.1 # New
-    patience: 5
-    min_lr: 0.0000001 # New
-    verbose: True # New
+    type: "ReduceLROnPlateau" # Options: "ReduceLROnPlateau", "CosineAnnealingWarmRestarts"
+    params: # Parameters for the chosen scheduler type
+      ReduceLROnPlateau:
+        mode: "max"
+        factor: 0.1
+        patience: 5 # Can increase slightly if desired, but 5 is reasonable for Plateau
+        min_lr: 0.0000001
+        verbose: True
+      CosineAnnealingWarmRestarts:
+        T_0: 10 # Number of epochs for the first restart
+        T_mult: 2 # Factor to increase T_i after each restart
+        eta_min: 0.0000001 # Minimum learning rate
   loss:
-    loss_type: 'BCEWithLogitsLoss'  # Standard for multi-label classification
-    use_class_balancing: False
+    loss_type: 'BCEWithLogitsLoss'
+    use_class_balancing: True # Set to True to enable dynamic pos_weight calculation
   early_stopping:
-    patience: 10
+    patience: 15 # Increased patience to 15
     delta: 0.0001
+    mode: max # ADD THIS LINE: Explicitly define the mode for early stopping
   augmentations:
     use_rand_augment: True
-    rand_augment_n: 2
-    rand_augment_m: 9
+    rand_augment_n: 3 # Increased from 2 - more operations per image
+    rand_augment_m: 10 # Adjusted magnitude - can be between 0-30. 10 is moderate.
 
 logging:
   log_dir: './results/logs/'
