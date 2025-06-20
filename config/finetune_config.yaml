@@ -1,0 +1,60 @@
+# src/configs/finetune_config.yaml
+experiment_name: "NIH_ViT_ATS_CDSP_Finetune" # Used for checkpoint naming
+
+model:
+  name: 'vit_base_patch16_224'
+  image_size: 224
+  num_classes: 14
+  pretrained_timm: false # ViT backbone weights will be loaded from CDSP checkpoint if provided
+  ats:
+    suppression_ratio: 0.6
+    locations: [2, 5, 8]
+  global_pool: 'cls'
+  # --- ADD THIS NEW LINE ---
+  evaluation_threshold: 'optimal_per_class' # Or a fixed float like 0.5 if preferred
+  # -------------------------
+
+data:
+  dataset_name: 'NIH'
+  paths:
+    train_list_csv: '/content/dataset/data/NIH/train.csv'
+    val_list_csv:   '/content/dataset/data/NIH/valid.csv'
+    train_image_dir: '/content/dataset/data/NIH/images/train/'
+    val_image_dir:   '/content/dataset/data/NIH/images/val/'
+  num_workers: 2
+  chexpert_uncertainty_mode: 'ignore'
+
+finetune:
+  batch_size: 32
+  epochs: 80
+  use_amp: True
+  pretrained_cdsp_path: '/content/cdsp_pretrained_epoch_100.pth'
+  label_smoothing_epsilon: 0.1
+  save_freq: 5
+  optimizer:
+    lr: 0.0005
+    weight_decay: 0.001
+  scheduler:
+    type: "ReduceLROnPlateau" # New
+    mode: "max" # New
+    factor: 0.1 # New
+    patience: 5
+    min_lr: 0.0000001 # New
+    verbose: True # New
+  loss:
+    loss_type: 'BCEWithLogitsLoss'  # Standard for multi-label classification
+    use_class_balancing: False
+  early_stopping:
+    patience: 10
+    delta: 0.0001
+  augmentations:
+    use_rand_augment: True
+    rand_augment_n: 2
+    rand_augment_m: 9
+
+logging:
+  log_dir: './results/logs/'
+  
+results:
+  checkpoint_dir: '/content/results/checkpoints/finetuned/'
+  drive_backup_checkpoint_dir: '/content/drive/MyDrive/checkpoints/Finetune/' # Google Drive path

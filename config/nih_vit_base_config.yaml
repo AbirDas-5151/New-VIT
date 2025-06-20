@@ -1,0 +1,101 @@
+# src/configs/nih_vit_base_config.yaml
+# This is the main, base configuration for NIH Chest X-ray experiments with ViT+ATS+CDSP
+
+# --- Data Configuration ---
+data:
+  dataset_name: "NIH"
+  paths:
+    # IMPORTANT: Update these paths to your actual data locations
+    # For your current setup, where train and validation images are in separate folders:
+    train_image_dir: "/content/data/NIH_Sample_Stratified/NIH_Sample_Stratified/images_train/"
+    val_image_dir: "/content/data/NIH_Sample_Stratified/NIH_Sample_Stratified/images_valid/"
+    
+    # CSV files:
+    train_list_csv: "/content/data/NIH_Sample_Stratified/NIH_Sample_Stratified/sample_nih.csv" # For fine-tuning
+    val_list_csv: "/content/data/NIH_Sample_Stratified/NIH_Sample_Stratified/sample_nih_valid.csv" # For fine-tuning
+    
+    # Since you don't have a separate test set yet, set this to null
+    official_test_list_csv: null # For final evaluation
+    
+    # For CDSP pretraining, you might use a combined train+val or a larger dataset
+    # For now, you will need to create a combined CSV (e.g., by concatenating sample_nih.csv and sample_nih_valid.csv)
+    train_val_list_csv: "/content/data/NIH_Sample_Stratified/NIH_Sample_Stratified/sample_nih_combined_train_val.csv" # You'll need to create this file
+  
+  num_workers: 2
+  chexpert_uncertainty_mode: "ignore" # 'ignore', 'U-positive', 'U-negative'
+
+# --- Model Configuration (Default ViT+ATS+CDSP settings) ---
+model:
+  architecture_class: "SelfSupervisedViTWithATS" # Used by run_ablation and evaluate_model
+  name: "vit_base_patch16_224" # e.g., vit_base_patch16_224
+  image_size: 224
+  num_classes: 14 # For NIH Chest X-ray
+  pretrained_timm: false # Default: Assume pretraining is handled by CDSP
+  global_pool: "cls" # 'cls' or 'avg'
+  ats: # Adaptive Token Suppression settings
+    suppression_ratio: 0.5
+    locations: [2, 5, 8] # Example layers to apply ATS before
+
+# --- Pretraining Configuration (Base for CDSP) ---
+pretrain_config_base:
+  pretrain:
+    batch_size: 32 # Use the default batch size for pretraining as defined in your base config
+    epochs: 1 # Default epochs for pretraining
+    optimizer:
+      lr: 0.0001
+      weight_decay: 0.0001
+    use_amp: true
+    save_freq: 1 # Save every 3 epochs
+    cdsp:
+      projection_hidden_dim: 2048 # Default projection dimensions from base config
+      projection_out_dim: 128
+      # --- IMPORTANT CHANGE HERE ---
+      # This needs to be 'loss_type' to match cdsp_pretrain.py and cdsp_pretrain.yaml
+      loss_type: "barlow_twins" # Default loss type from your base config
+      temperature: 0.1
+      barlow_lambda: 0.005
+    augmentations:
+      use_rand_augment: true
+      rand_augment_n: 2
+      rand_augment_m: 9
+  # Note: 'data', 'model', 'results', 'logging' keys here are for context,
+  # but `run_ablation.py` will pull them from the main level config.
+
+# --- Fine-tuning Configuration (Base) ---
+finetune_config_base:
+  finetune:
+    epochs: 1
+    batch_size: 32
+    optimizer:
+      lr: 0.00005
+      weight_decay: 0.0001
+    scheduler:
+      patience: 2 # For ReduceLROnPlateau
+    early_stopping:
+      patience: 2
+      delta: 0.001
+    use_amp: true
+    label_smoothing_epsilon: 0.0
+    augmentations:
+      use_rand_augment: true
+      rand_augment_n: 2
+      rand_augment_m: 9
+  # Note: 'data', 'model', 'results', 'logging' keys here are for context,
+  # but `run_ablation.py` will pull them from the main level config.
+  # pretrained_cdsp_path will be set by run_ablation.py based on pretrain step
+
+
+# --- Logging & Results Configuration ---
+logging:
+  log_dir: "./logs/"
+
+results:
+  # Base checkpoint directory for all experiments
+  checkpoint_dir: "/content/results/checkpoints/NIH_ViT_ATS_CDSP/"
+  # ADD THIS NEW LINE:
+  drive_backup_checkpoint_dir: '/content/drive/MyDrive/checkpoints/NIH_ViT_ATS_CDSP/' # Google Drive path
+  # Directory to save the final ablation summary CSVs
+  ablation_tables_dir: "/content/results/ablation_tables/"
+
+# Other general settings
+evaluation_batch_size: 32

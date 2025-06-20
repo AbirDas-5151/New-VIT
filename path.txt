@@ -1,0 +1,9 @@
+src/models/custom_vit_ats.py
+src/self_supervision/cdsp_module.py
+src/evaluation/metrics.py
+src/utils.py
+src/training/train_utils.py
+src/models/classification_heads.py
+
+!PYTHONPATH=/content python -m src.training.train_finetune --config_path /content/src/config/finetune_config.yaml
+

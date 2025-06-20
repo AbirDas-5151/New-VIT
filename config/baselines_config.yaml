@@ -1,0 +1,64 @@
+# src/configs/baselines_config.yaml
+data:
+  dataset_name: 'NIH'
+  num_classes: 14
+  paths:
+    train_val_list_csv: '/content/data/NIH_Sample_Stratified/NIH_Sample_Stratified/sample_nih.csv'
+    test_list_csv: '/content/data/NIH_Sample_Stratified/NIH_Sample_Stratified/sample_nih_valid.csv'
+    official_test_list_csv: '/content/data/NIH_Sample_Stratified/NIH_Sample_Stratified/sample_nih_valid.csv'
+    image_dir: '/content/data/NIH_Sample_Stratified/NIH_Sample_Stratified/images_train/' # <--- CHANGE THIS LINE!
+
+  num_workers: 2
+  chexpert_uncertainty_mode: 'ignore' # Not relevant for NIH
+
+training: # General training hyperparams for all baselines unless overridden
+  batch_size: 32
+  epochs: 10
+  use_amp: true
+  label_smoothing_epsilon: 0.1
+  optimizer:
+    lr: 0.0001
+    weight_decay: 0.001
+  scheduler:
+    patience: 5 # For ReduceLROnPlateau on val_auc_macro
+  augmentations:
+    use_rand_augment: true
+    rand_augment_n: 2
+    rand_augment_m: 9
+  early_stopping:
+    patience: 10
+    delta: 0.0001
+  loss: # Add this section
+    use_class_balancing: False
+
+logging:
+  log_dir: './results/logs/'
+
+results:
+  checkpoint_dir: './results/checkpoints/baselines/'
+  # ADD THIS NEW LINE:
+  drive_backup_checkpoint_dir: '/content/drive/MyDrive/checkpoints/baselines/' # Google Drive path
+  csv_dir: './results/csv_reports/'
+
+baselines_to_run: # Specify which baselines to run from the ones defined below
+  - ResNet50
+  - DenseNet121
+  - ViT-B
+
+baseline_specific_configs:
+  ResNet50:
+    model_params:
+      name: 'resnet50'
+      pretrained: true
+      image_size: 224 # ResNets are flexible but typically 224
+  DenseNet121:
+    model_params:
+      name: 'densenet121'
+      pretrained: true
+      image_size: 224
+  ViT-B: # ViT-Base patch 16, 224x224
+    model_params:
+      name: 'vit_base_patch16_224'
+      pretrained: true
+      image_size: 224 # This should match the model name
+      global_pool: 'cls' # Use CLS token for classification

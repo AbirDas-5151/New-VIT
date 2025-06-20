@@ -1,0 +1,73 @@
+# src/configs/cross_dataset_config.yaml
+
+logging:
+  log_dir: './results/logs/'
+use_amp_eval: true # Use mixed precision for evaluation inference
+
+data_defaults: # Default settings for data loading if not specified per task
+  num_workers: 32
+
+results:
+  domain_transfer_dir: '/content/results/domain_transfer/' # Where to save CSV reports
+
+evaluation_tasks:
+  - name: "NIH_Main_Trained_On_CheXpert_Test"
+    source_dataset_name: "NIH"
+    target_dataset_name: "CheXpert"
+    model_checkpoint_path: "/content/results/checkpoints/NIH_ViT_ATS_CDSP/Ablation_ViT_ATS_SimCLR_NIH_finetune_checkpoints/Ablation_ViT_ATS_SimCLR_NIH_best.pth" # Assuming this is your "Best Full Model"
+    batch_size: 32
+    target_dataset_config:
+      paths:
+        test_list_csv: '/content/data/CheXpert_Sample_Data/CheXpert_Sample_Valid_Stratified/sample_chexpert_valid.csv'
+        image_dir_root: '/content/data/CheXpert_Sample_Data/CheXpert_Sample_Valid_Stratified/images_data_root/'
+      chexpert_uncertainty_mode: 'to_negative'
+      chexpert_disease_labels_subset: ['Atelectasis', 'Cardiomegaly', 'Consolidation', 'Edema', 'Pleural Effusion']
+
+  - name: "Ablation_ATS_on_ResNet50_on_CheXpert_Test" # New task for a baseline
+    source_dataset_name: "NIH"
+    target_dataset_name: "CheXpert"
+    model_checkpoint_path: "/content/results/checkpoints/NIH_ViT_ATS_CDSP/Ablation_ATS_on_ResNet50_NIH_finetune_checkpoints/Ablation_ATS_on_ResNet50_NIH_best.pth" # Path to your ViT-only baseline
+    batch_size: 32
+    target_dataset_config: # Keep this block identical to the first task
+      paths:
+        test_list_csv: '/content/data/CheXpert_Sample_Data/CheXpert_Sample_Valid_Stratified/sample_chexpert_valid.csv'
+        image_dir_root: '/content/data/CheXpert_Sample_Data/CheXpert_Sample_Valid_Stratified/images_data_root/'
+      chexpert_uncertainty_mode: 'to_negative'
+      chexpert_disease_labels_subset: ['Atelectasis', 'Cardiomegaly', 'Consolidation', 'Edema', 'Pleural Effusion']
+
+  - name: "NIH_ViT_CDSP_No_ATS_on_CheXpert_Test" # New task for an ablation variant
+    source_dataset_name: "NIH"
+    target_dataset_name: "CheXpert"
+    model_checkpoint_path: "/content/results/checkpoints/NIH_ViT_ATS_CDSP/Ablation_ViT_CDSP_No_ATS_NIH_finetune_checkpoints/Ablation_ViT_CDSP_No_ATS_NIH_best.pth" # Path to this variant
+    batch_size: 32
+    target_dataset_config: # Keep this block identical
+      paths:
+        test_list_csv: '/content/data/CheXpert_Sample_Data/CheXpert_Sample_Valid_Stratified/sample_chexpert_valid.csv'
+        image_dir_root: '/content/data/CheXpert_Sample_Data/CheXpert_Sample_Valid_Stratified/images_data_root/'
+      chexpert_uncertainty_mode: 'to_negative'
+      chexpert_disease_labels_subset: ['Atelectasis', 'Cardiomegaly', 'Consolidation', 'Edema', 'Pleural Effusion']
+
+  - name: "Ablation_ViT_No_ATS_No_CDSP_NIH_on_CheXpert_Test" # New task for an ablation variant
+    source_dataset_name: "NIH"
+    target_dataset_name: "CheXpert"
+    model_checkpoint_path: "/content/results/checkpoints/NIH_ViT_ATS_CDSP/Ablation_ViT_No_ATS_No_CDSP_NIH_finetune_checkpoints/Ablation_ViT_No_ATS_No_CDSP_NIH_best.pth" # Path to this variant
+    batch_size: 32
+    target_dataset_config: # Keep this block identical
+      paths:
+        test_list_csv: '/content/data/CheXpert_Sample_Data/CheXpert_Sample_Valid_Stratified/sample_chexpert_valid.csv'
+        image_dir_root: '/content/data/CheXpert_Sample_Data/CheXpert_Sample_Valid_Stratified/images_data_root/'
+      chexpert_uncertainty_mode: 'to_negative'
+      chexpert_disease_labels_subset: ['Atelectasis', 'Cardiomegaly', 'Consolidation', 'Edema', 'Pleural Effusion']
+
+  - name: "CheXpert_Trained_On_NIH_Test"
+    source_dataset_name: "CheXpert"  # Model was trained on CheXpert
+    target_dataset_name: "NIH"       # Model will be tested on NIH
+    model_checkpoint_path: "/content/checkpoint.pth.tar" # <--- IMPORTANT: Update with the actual path to your CheXpert-trained model checkpoint!
+    batch_size: 32
+    target_dataset_config:
+      paths:
+        test_list_csv: '/content/data/NIH_Sample_Stratified/NIH_Sample_Stratified/sample_nih_valid.csv' # <--- IMPORTANT: Update with the actual path to your NIH test CSV
+        image_dir: '/content/data/NIH_Sample_Stratified/NIH_Sample_Stratified/images_valid/'                   # <--- IMPORTANT: Update with the actual path to your NIH image root directory
+      # You might also need to specify NIH-specific labels if your model was trained on a subset
+      # For example: nih_disease_labels: ['Atelectasis', 'Cardiomegaly', 'Effusion', 'Infiltrate']
+      nih_disease_labels: null # Set this if you need to filter/map NIH labels
