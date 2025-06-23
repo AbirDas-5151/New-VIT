@@ -1,16 +1,16 @@
-# src/configs/finetune_config.yaml
-experiment_name: "NIH_ViT_ATS_CDSP_Finetune_Improved" # Changed name to reflect improvements
+experiment_name: "NIH_ViT_ATS_CDSP_Finetune_Improved"
 
 model:
   name: 'vit_base_patch16_224'
+  architecture_class: 'SelfSupervisedViTWithATS'   # Added explicit model class
   image_size: 224
   num_classes: 14
-  pretrained_timm: false # ViT backbone weights will be loaded from CDSP checkpoint if provided
+  pretrained_timm: false
   ats:
     suppression_ratio: 0.6
     locations: [2, 5, 8]
   global_pool: 'cls'
-  evaluation_threshold: 'optimal_per_class' # Or a fixed float like 0.5 if preferred
+  evaluation_threshold: 'optimal_per_class'
 
 data:
   dataset_name: 'NIH'
@@ -24,42 +24,48 @@ data:
 
 finetune:
   batch_size: 32
-  epochs: 80 # Can keep this, early stopping will manage
-  use_amp: True
-  pretrained_cdsp_path: '/content/cdsp_pretrained_epoch_100.pth'
+  epochs: 80
+  use_amp: true
+  use_cutmix: false
+  cutmix_prob: 0.5
+  use_mixup: false
+  mixup_prob: 0.5                 # Added mixup probability
   label_smoothing_epsilon: 0.1
+  discriminative_lr: false
   save_freq: 5
+  pretrained_cdsp_path: '/content/cdsp_pretrained_epoch_100.pth'
+  val_metric: 'macro_roc_auc'     # Added validation metric to track best model
+  use_ema: false                  # EMA disabled by default, set true to enable
+  ema_decay: 0.9999
+  freeze_backbone: false          # Backbone freeze disabled by default
+  unfreeze_epoch: 5
   optimizer:
-    lr: 0.00005 # Adjusted learning rate, typically lower for fine-tuning
+    lr: 0.00005
     weight_decay: 0.001
   scheduler:
-    type: "ReduceLROnPlateau" # Options: "ReduceLROnPlateau", "CosineAnnealingWarmRestarts"
-    params: # Parameters for the chosen scheduler type
-      ReduceLROnPlateau:
-        mode: "max"
-        factor: 0.1
-        patience: 5 # Can increase slightly if desired, but 5 is reasonable for Plateau
-        min_lr: 0.0000001
-        verbose: True
-      CosineAnnealingWarmRestarts:
-        T_0: 10 # Number of epochs for the first restart
-        T_mult: 2 # Factor to increase T_i after each restart
-        eta_min: 0.0000001 # Minimum learning rate
+    type: "ReduceLROnPlateau"
+    patience: 5
+    factor: 0.1
+    min_lr: 1e-7
+    verbose: true
+    T_0: 10
+    T_mult: 2
+    eta_min: 1e-7
   loss:
     loss_type: 'BCEWithLogitsLoss'
-    use_class_balancing: True # Set to True to enable dynamic pos_weight calculation
+    use_class_balancing: true
   early_stopping:
-    patience: 15 # Increased patience to 15
+    patience: 15
     delta: 0.0001
-    mode: max # ADD THIS LINE: Explicitly define the mode for early stopping
+    mode: max
   augmentations:
-    use_rand_augment: True
-    rand_augment_n: 3 # Increased from 2 - more operations per image
-    rand_augment_m: 10 # Adjusted magnitude - can be between 0-30. 10 is moderate.
+    use_rand_augment: true
+    rand_augment_n: 3
+    rand_augment_m: 10
 
 logging:
   log_dir: './results/logs/'
-  
+
 results:
   checkpoint_dir: '/content/results/checkpoints/finetuned/'
-  drive_backup_checkpoint_dir: '/content/drive/MyDrive/checkpoints/Finetune/' # Google Drive path
+  drive_backup_checkpoint_dir: '/content/drive/MyDrive/checkpoints/Finetune/'
