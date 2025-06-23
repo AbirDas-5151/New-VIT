@@ -3,10 +3,10 @@ data:
   dataset_name: 'NIH'
   num_classes: 14
   paths:
-    train_val_list_csv: '/content/data/NIH_Sample_Stratified/NIH_Sample_Stratified/sample_nih.csv'
-    test_list_csv: '/content/data/NIH_Sample_Stratified/NIH_Sample_Stratified/sample_nih_valid.csv'
-    official_test_list_csv: '/content/data/NIH_Sample_Stratified/NIH_Sample_Stratified/sample_nih_valid.csv'
-    image_dir: '/content/data/NIH_Sample_Stratified/NIH_Sample_Stratified/images_train/' # <--- CHANGE THIS LINE!
+    train_val_list_csv: '/content/dataset/data/NIH/combined_pretrain.csv'
+    test_list_csv: '/content/dataset/data/NIH/test.csv'
+    official_test_list_csv: '/content/dataset/data/NIH/test.csv'
+    image_dir: '/content/dataset/data/NIH/images/' # <--- CHANGE THIS LINE!
 
   num_workers: 2
   chexpert_uncertainty_mode: 'ignore' # Not relevant for NIH
@@ -35,10 +35,10 @@ logging:
   log_dir: './results/logs/'
 
 results:
-  checkpoint_dir: './results/checkpoints/baselines/'
+  checkpoint_dir: '/content/results/checkpoints/baselines/'
   # ADD THIS NEW LINE:
   drive_backup_checkpoint_dir: '/content/drive/MyDrive/checkpoints/baselines/' # Google Drive path
-  csv_dir: './results/csv_reports/'
+  csv_dir: '/content/results/csv_reports/'
 
 baselines_to_run: # Specify which baselines to run from the ones defined below
   - ResNet50

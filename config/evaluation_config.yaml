@@ -2,7 +2,7 @@
 eval_run_name: "NIH_ViT_ATS_CDSP_Final_Evaluation" # Name for output files
 
 # Path to the specific model checkpoint to evaluate
-checkpoint_path: "/content/drive/MyDrive/checkpoints/Finetune/NIH_ViT_ATS_CDSP_Finetune_best_earlystop.pth"
+checkpoint_path: "/content/drive/MyDrive/checkpoints/Finetune/NIH_ViT_ATS_CDSP_Finetune_Improved_best_earlystop.pth"
 
 # Definition of the model architecture that was trained.
 # This should match the config used during its training, especially `architecture_class` and structure.
@@ -42,7 +42,7 @@ test_data:
   # nih_disease_labels: ['Atelectasis', 'Cardiomegaly', ...] # Full list for NIH
   # chexpert_disease_labels_subset: ['Atelectasis', 'Cardiomegaly', ...] # Subset for CheXpert
 
-results_output_dir: "./results/evaluation_jsons/test/"
+results_output_dir: "/content/results/evaluation_jsons/test/"
 
 # Optional: logging configuration (usually handled by setup_logging default)
 # logging:
