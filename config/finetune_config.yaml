@@ -34,7 +34,7 @@ finetune:
   discriminative_lr: false
   save_freq: 5
   pretrained_cdsp_path: '/content/cdsp_pretrained_epoch_100.pth'
-  val_metric: 'macro_roc_auc'     # Added validation metric to track best model
+  val_metric: 'auc_macro'     # Added validation metric to track best model
   use_ema: false                  # EMA disabled by default, set true to enable
   ema_decay: 0.9999
   freeze_backbone: false          # Backbone freeze disabled by default

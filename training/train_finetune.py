@@ -418,7 +418,7 @@ def finetune_main(config_path, resume_from_checkpoint=None):
         all_preds = torch.cat(all_preds).numpy()
         all_labels = torch.cat(all_labels).numpy()
 
-        metrics = calculate_metrics(all_preds, all_labels, threshold_strategy=evaluation_threshold_strategy)
+        metrics = calculate_metrics(all_labels, all_preds, disease_labels, threshold=evaluation_threshold_strategy)
         val_metric = metrics.get(config['finetune']['val_metric'], None)
         if val_metric is None:
             logger.warning(f"Validation metric '{config['finetune']['val_metric']}' not found in metrics. Available keys: {metrics.keys()}")
@@ -455,9 +455,21 @@ def finetune_main(config_path, resume_from_checkpoint=None):
                     'scaler': scaler.state_dict(),
                     'best_val_metric': best_val_metric,
                 },
-                filename=save_path,
-                drive_backup_dir=config['results'].get('drive_backup_checkpoint_dir')
+                is_best=True,
+                filename=save_path
             )
+            # Drive backup after save_checkpoint
+            if config['results'].get('drive_backup_checkpoint_dir') and os.path.exists(save_path):
+                try:
+                    drive_backup_dir = config['results']['drive_backup_checkpoint_dir']
+                    os.makedirs(drive_backup_dir, exist_ok=True)
+                    backup_filename = os.path.basename(save_path)
+                    drive_backup_path_full = os.path.join(drive_backup_dir, backup_filename)
+                    shutil.copy(save_path, drive_backup_path_full)
+                    logger.info(f"Successfully backed up best checkpoint '{backup_filename}' to Google Drive at: {drive_backup_path_full}")
+                except Exception as e:
+                    logger.warning(f"Could not back up best checkpoint to Google Drive. Error: {e}")
+
 
         # Save periodic checkpoint
         if (epoch + 1) % config['finetune']['save_freq'] == 0:
@@ -472,9 +484,20 @@ def finetune_main(config_path, resume_from_checkpoint=None):
                     'scaler': scaler.state_dict(),
                     'best_val_metric': best_val_metric,
                 },
-                filename=save_path,
-                drive_backup_dir=config['results'].get('drive_backup_checkpoint_dir')
+                is_best=False,
+                filename=save_path
             )
+            if config['results'].get('drive_backup_checkpoint_dir') and os.path.exists(save_path):
+                try:
+                    drive_backup_dir = config['results']['drive_backup_checkpoint_dir']
+                    os.makedirs(drive_backup_dir, exist_ok=True)
+                    backup_filename = os.path.basename(save_path)
+                    drive_backup_path_full = os.path.join(drive_backup_dir, backup_filename)
+                    shutil.copy(save_path, drive_backup_path_full)
+                    logger.info(f"Successfully backed up checkpoint '{backup_filename}' to Google Drive at: {drive_backup_path_full}")
+                except Exception as e:
+                    logger.warning(f"Could not back up checkpoint to Google Drive. Error: {e}")
+
 
         if early_stopping:
             early_stopping(val_metric, model)
