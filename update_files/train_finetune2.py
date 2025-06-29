@@ -25,9 +25,81 @@ except ImportError:
 import warnings
 warnings.simplefilter(action='ignore', category=FutureWarning)
 
-# Optional CutMix function
+
+# --- Focal Loss implementation ---
+class FocalLoss(nn.Module):
+    def __init__(self, alpha=1, gamma=2, reduction='mean', pos_weight=None):
+        super(FocalLoss, self).__init__()
+        self.alpha = alpha
+        self.gamma = gamma
+        self.reduction = reduction
+        self.pos_weight = pos_weight
+
+    def forward(self, inputs, targets):
+        bce_loss = nn.functional.binary_cross_entropy_with_logits(
+            inputs, targets, reduction='none', pos_weight=self.pos_weight)
+        pt = torch.exp(-bce_loss)
+        focal_loss = self.alpha * (1 - pt) ** self.gamma * bce_loss
+        if self.reduction == 'mean':
+            return focal_loss.mean()
+        elif self.reduction == 'sum':
+            return focal_loss.sum()
+        else:
+            return focal_loss
+
+
+# --- Freeze/unfreeze backbone helper ---
+def set_requires_grad(model, requires_grad):
+    for param in model.parameters():
+        param.requires_grad = requires_grad
+
+
+def freeze_backbone(model, backbone_attr='backbone'):
+    backbone = getattr(model, backbone_attr, None)
+    if backbone:
+        set_requires_grad(backbone, False)
+
+
+def unfreeze_backbone(model, backbone_attr='backbone'):
+    backbone = getattr(model, backbone_attr, None)
+    if backbone:
+        set_requires_grad(backbone, True)
+
+
+# --- EMA helper class ---
+class EMA:
+    def __init__(self, model, decay=0.9999):
+        self.model = model
+        self.decay = decay
+        self.shadow = {}
+        self.backup = {}
+
+        for name, param in model.named_parameters():
+            if param.requires_grad:
+                self.shadow[name] = param.data.clone()
+
+    def update(self):
+        for name, param in self.model.named_parameters():
+            if param.requires_grad:
+                assert name in self.shadow
+                new_average = (1.0 - self.decay) * param.data + self.decay * self.shadow[name]
+                self.shadow[name] = new_average.clone()
+
+    def apply_shadow(self):
+        for name, param in self.model.named_parameters():
+            if param.requires_grad:
+                self.backup[name] = param.data.clone()
+                param.data = self.shadow[name]
+
+    def restore(self):
+        for name, param in self.model.named_parameters():
+            if param.requires_grad:
+                param.data = self.backup[name]
+        self.backup = {}
+
+
+# --- CutMix and MixUp ---
 def cutmix_data(x, y, alpha=1.0):
-    '''Returns mixed inputs, pairs of targets, and lambda'''
     if alpha > 0:
         lam = np.random.beta(alpha, alpha)
     else:
@@ -41,6 +113,7 @@ def cutmix_data(x, y, alpha=1.0):
     lam = 1 - ((bbx2 - bbx1) * (bby2 - bby1) / (x.size()[-1] * x.size()[-2]))
     return x, y_a, y_b, lam
 
+
 def rand_bbox(size, lam):
     W = size[2]
     H = size[3]
@@ -48,7 +121,6 @@ def rand_bbox(size, lam):
     cut_w = int(W * cut_rat)
     cut_h = int(H * cut_rat)
 
-    # uniform
     cx = np.random.randint(W)
     cy = np.random.randint(H)
 
@@ -59,11 +131,45 @@ def rand_bbox(size, lam):
 
     return bbx1, bby1, bbx2, bby2
 
+
+def mixup_data(x, y, alpha=1.0):
+    if alpha > 0:
+        lam = np.random.beta(alpha, alpha)
+    else:
+        lam = 1
+    batch_size = x.size()[0]
+    index = torch.randperm(batch_size).to(x.device)
+
+    mixed_x = lam * x + (1 - lam) * x[index, :]
+    y_a, y_b = y, y[index]
+    return mixed_x, y_a, y_b, lam
+
+
+# --- Checkpoint loading ---
+def load_checkpoint(checkpoint_path, model, optimizer=None, scheduler=None, scaler=None):
+    checkpoint = torch.load(checkpoint_path, map_location='cpu')
+    model.load_state_dict(checkpoint['model_state_dict'])
+    if optimizer and 'optimizer_state_dict' in checkpoint:
+        optimizer.load_state_dict(checkpoint['optimizer_state_dict'])
+    if scheduler and 'scheduler_state_dict' in checkpoint:
+        scheduler.load_state_dict(checkpoint['scheduler_state_dict'])
+    if scaler and 'scaler' in checkpoint:
+        scaler.load_state_dict(checkpoint['scaler'])
+    start_epoch = checkpoint.get('epoch', 0)
+    best_val_metric = checkpoint.get('best_val_metric', -float('inf'))
+    return start_epoch, best_val_metric
+
+
+# --- Main finetuning function ---
 def finetune_main(config_path, resume_from_checkpoint=None):
     config = OmegaConf.load(config_path)
 
     experiment_log_dir = os.path.join(config['logging']['log_dir'], config['experiment_name'])
     os.makedirs(experiment_log_dir, exist_ok=True)
+
+    # Create checkpoint directory if missing
+    checkpoint_dir = config['results']['checkpoint_dir']
+    os.makedirs(checkpoint_dir, exist_ok=True)
 
     logger = setup_logging(os.path.join(experiment_log_dir, 'finetune.log'))
     logger.info(f"Resume from checkpoint: {resume_from_checkpoint if resume_from_checkpoint else 'None'}")
@@ -87,7 +193,7 @@ def finetune_main(config_path, resume_from_checkpoint=None):
         val_csv=config['data']['paths']['val_list_csv'],
         train_image_dir=config['data']['paths']['train_image_dir'],
         val_image_dir=config['data']['paths']['val_image_dir'],
-        batch_size=config['finetune']['batch_size'],  # Tune batch size if memory permits
+        batch_size=config['finetune']['batch_size'],
         num_workers=config['data']['num_workers'],
         image_size=config['model'].get('image_size', 224),
         use_rand_augment=config['finetune']['augmentations']['use_rand_augment'],
@@ -123,16 +229,50 @@ def finetune_main(config_path, resume_from_checkpoint=None):
         logger.info(f"Using class balancing with positive weights: {pos_weight}")
 
     label_smoothing = config['finetune'].get('label_smoothing_epsilon', 0.0)
-    # If label smoothing > 0, use a custom BCE loss function (soft labels)
+
+    # Label smoothing loss wrapper
     def smooth_bce_loss(inputs, targets, smoothing=0.0):
         with torch.no_grad():
             targets = targets * (1 - smoothing) + 0.5 * smoothing
         return nn.BCEWithLogitsLoss(pos_weight=pos_weight)(inputs, targets)
 
-    criterion = smooth_bce_loss if label_smoothing > 0 else nn.BCEWithLogitsLoss(pos_weight=pos_weight)
+    # --- Freeze backbone if configured ---
+    if config['finetune'].get('freeze_backbone', False):
+        logger.info("Freezing backbone for initial epochs.")
+        freeze_backbone(model, backbone_attr=config['model'].get('backbone_attr', 'backbone'))
 
-    optimizer = optim.AdamW(model.parameters(), lr=config['finetune']['optimizer']['lr'], weight_decay=config['finetune']['optimizer']['weight_decay'])
+    # --- Set up optimizer with discriminative learning rates if specified ---
+    if config['finetune'].get('discriminative_lr', False):
+        backbone_params = []
+        head_params = []
+        for name, param in model.named_parameters():
+            if 'backbone' in name:
+                backbone_params.append(param)
+            else:
+                head_params.append(param)
+        optimizer = optim.AdamW([
+            {'params': backbone_params, 'lr': config['finetune']['optimizer'].get('backbone_lr', config['finetune']['optimizer']['lr'])},
+            {'params': head_params, 'lr': config['finetune']['optimizer'].get('head_lr', config['finetune']['optimizer']['lr'])},
+        ], weight_decay=config['finetune']['optimizer']['weight_decay'])
+        logger.info("Using discriminative learning rates: "
+                    f"backbone_lr={config['finetune']['optimizer'].get('backbone_lr')}, "
+                    f"head_lr={config['finetune']['optimizer'].get('head_lr')}")
+    else:
+        optimizer = optim.AdamW(model.parameters(), lr=config['finetune']['optimizer']['lr'], weight_decay=config['finetune']['optimizer']['weight_decay'])
 
+    # --- Choose loss function ---
+    use_focal = config['finetune']['loss'].get('use_focal', False)
+    if use_focal:
+        criterion = FocalLoss(pos_weight=pos_weight)
+        logger.info("Using Focal Loss")
+    else:
+        if label_smoothing > 0:
+            criterion = smooth_bce_loss
+        else:
+            criterion = nn.BCEWithLogitsLoss(pos_weight=pos_weight)
+        logger.info("Using BCEWithLogitsLoss")
+
+    # --- Scheduler setup ---
     scheduler_type = config['finetune']['scheduler'].get('type', 'CosineAnnealingWarmRestarts')
     if scheduler_type == 'ReduceLROnPlateau':
         scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
@@ -166,229 +306,217 @@ def finetune_main(config_path, resume_from_checkpoint=None):
 
     evaluation_threshold_strategy = config.get('model', {}).get('evaluation_threshold', 'optimal_per_class')
 
-    # Load checkpoint logic here (same as original part 1)
-    # ...
+    # --- Load checkpoint if resuming ---
+    if resume_from_checkpoint:
+        logger.info(f"Loading checkpoint from {resume_from_checkpoint}")
+        start_epoch, best_val_metric = load_checkpoint(resume_from_checkpoint, model, optimizer, scheduler, scaler)
+        logger.info(f"Resumed from epoch {start_epoch} with best_val_metric {best_val_metric:.4f}")
 
+    # --- Early stopping setup ---
     early_stopping = None
     if config['finetune']['early_stopping']['patience'] > 0:
         early_stopping = EarlyStopping(
             patience=config['finetune']['early_stopping']['patience'],
             verbose=True,
             delta=config['finetune']['early_stopping']['delta'],
-            path=os.path.join(config['results']['checkpoint_dir'], f"{config['experiment_name']}_best_earlystop.pth"),
+            path=os.path.join(checkpoint_dir, f"{config['experiment_name']}_best_earlystop.pth"),
             trace_func=logger.info,
             drive_backup_dir=config['results'].get('drive_backup_checkpoint_dir')
         )
         early_stopping.best_score = best_val_metric
 
-    # Load existing history if resuming (same as original)
+    # --- EMA setup ---
+    ema = None
+    if config['finetune'].get('use_ema', False):
+        ema_decay = config['finetune'].get('ema_decay', 0.9999)
+        ema = EMA(model, decay=ema_decay)
+        logger.info(f"Using EMA with decay {ema_decay}")
 
-    if torch.cuda.device_count() > 1 and device.type == 'cuda':
-        logger.info(f"Using {torch.cuda.device_count()} GPUs with DataParallel.")
-        model = torch.nn.DataParallel(model)
+    # --- Multi-GPU ---
+    if torch.cuda.device_count() > 1:
+        logger.info(f"Using {torch.cuda.device_count()} GPUs")
+        model = nn.DataParallel(model)
 
-    # --- Training loop ---
-    logger.info(f"Starting training from epoch {start_epoch + 1} to {config['finetune']['epochs']}")
+    # --- Training Loop ---
+    epochs = config['finetune']['epochs']
+    batch_size = config['finetune']['batch_size']
 
-    for epoch in range(start_epoch, config['finetune']['epochs']):
+    for epoch in range(start_epoch, epochs):
         model.train()
-        total_train_loss = 0
-        progress_bar_train = tqdm(train_loader, desc=f"Epoch {epoch + 1}/{config['finetune']['epochs']} [Train]", leave=False)
+        if config['finetune'].get('freeze_backbone', False) and epoch == config['finetune'].get('unfreeze_epoch', 5):
+            logger.info(f"Unfreezing backbone at epoch {epoch}")
+            unfreeze_backbone(model, backbone_attr=config['model'].get('backbone_attr', 'backbone'))
 
-        for batch_idx, (images, labels) in enumerate(progress_bar_train):
-            images, labels = images.to(device, non_blocking=True), labels.to(device, non_blocking=True)
+        running_loss = 0.0
+        train_steps = 0
+
+        for inputs, labels in tqdm(train_loader, desc=f"Epoch {epoch + 1}/{epochs} - Training"):
+            inputs = inputs.to(device)
+            labels = labels.to(device)
 
             optimizer.zero_grad()
 
-            # Optional CutMix augmentation
+            # Apply CutMix or MixUp if enabled
             if config['finetune'].get('use_cutmix', False) and np.random.rand() < config['finetune'].get('cutmix_prob', 0.5):
-                images, labels_a, labels_b, lam = cutmix_data(images, labels, alpha=1.0)
+                inputs, targets_a, targets_b, lam = cutmix_data(inputs, labels, alpha=1.0)
                 with autocast(enabled=config['finetune']['use_amp'] and device.type == 'cuda'):
-                    outputs = model(images)
-                    loss = lam * criterion(outputs, labels_a.float()) + (1 - lam) * criterion(outputs, labels_b.float())
+                    outputs = model(inputs)
+                    loss = lam * criterion(outputs, targets_a) + (1 - lam) * criterion(outputs, targets_b)
+            elif config['finetune'].get('use_mixup', False) and np.random.rand() < config['finetune'].get('mixup_prob', 0.5):
+                inputs, targets_a, targets_b, lam = mixup_data(inputs, labels, alpha=1.0)
+                with autocast(enabled=config['finetune']['use_amp'] and device.type == 'cuda'):
+                    outputs = model(inputs)
+                    loss = lam * criterion(outputs, targets_a) + (1 - lam) * criterion(outputs, targets_b)
             else:
                 with autocast(enabled=config['finetune']['use_amp'] and device.type == 'cuda'):
-                    outputs = model(images)
-                    loss = criterion(outputs, labels.float())
-
-            if isinstance(model, torch.nn.DataParallel):
-                loss = loss.mean()
+                    outputs = model(inputs)
+                    loss = criterion(outputs, labels)
 
             scaler.scale(loss).backward()
-            # Gradient clipping to stabilize training
             scaler.unscale_(optimizer)
             torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
             scaler.step(optimizer)
             scaler.update()
 
-            total_train_loss += loss.item()
-            progress_bar_train.set_postfix({'loss': loss.item()})
+            if ema:
+                ema.update()
 
-            global_step = epoch * len(train_loader) + batch_idx
-            tb_writer.add_scalar('Loss/train_batch', loss.item(), global_step)
+            running_loss += loss.item()
+            train_steps += 1
 
-        avg_train_loss = total_train_loss / len(train_loader)
-        current_lr = optimizer.param_groups[0]['lr']
+        avg_train_loss = running_loss / train_steps
+        logger.info(f"Epoch {epoch + 1} training loss: {avg_train_loss:.4f}")
+        tb_writer.add_scalar('Loss/train', avg_train_loss, epoch + 1)
 
-        logger.info(f"Epoch {epoch + 1} Train Loss: {avg_train_loss:.4f}, LR: {current_lr:.6f}")
-        tb_writer.add_scalar('Loss/train_epoch', avg_train_loss, epoch + 1)
-        tb_writer.add_scalar('LearningRate/train', current_lr, epoch + 1)
-
-        
 
         # Validation
         model.eval()
+        if ema:
+            ema.apply_shadow()
+
+        val_loss = 0.0
+        val_steps = 0
+        all_labels = []
         all_preds = []
-        all_targets = []
-        total_val_loss = 0
-        progress_bar_val = tqdm(val_loader, desc=f"Epoch {epoch + 1}/{config['finetune']['epochs']} [Val]", leave=False)
 
         with torch.no_grad():
-            for images, labels in progress_bar_val:
-                images, labels = images.to(device, non_blocking=True), labels.to(device, non_blocking=True)
-                with autocast(enabled=config['finetune']['use_amp'] and device.type == 'cuda'):
-                    outputs = model(images)
-                    loss = criterion(outputs, labels.float())
+            for inputs, labels in tqdm(val_loader, desc=f"Epoch {epoch + 1}/{epochs} - Validation"):
+                inputs = inputs.to(device)
+                labels = labels.to(device)
 
-                if isinstance(model, torch.nn.DataParallel):
-                    loss = loss.mean()
+                outputs = model(inputs)
+                loss = criterion(outputs, labels)
 
-                total_val_loss += loss.item()
+                val_loss += loss.item()
+                val_steps += 1
+
                 preds = torch.sigmoid(outputs)
-                all_preds.append(preds.cpu().numpy())
-                all_targets.append(labels.cpu().numpy())
+                all_preds.append(preds.cpu())
+                all_labels.append(labels.cpu())
 
-        avg_val_loss = total_val_loss / len(val_loader)
-        all_preds = np.concatenate(all_preds, axis=0)
-        all_targets = np.concatenate(all_targets, axis=0)
+        avg_val_loss = val_loss / val_steps
+        all_preds = torch.cat(all_preds).numpy()
+        all_labels = torch.cat(all_labels).numpy()
 
-        val_metrics = calculate_metrics(all_targets, all_preds, disease_labels, threshold=evaluation_threshold_strategy)
-        val_auc_macro = val_metrics.get('auc_macro', 0.0)
+        metrics = calculate_metrics(all_labels, all_preds, disease_labels, threshold=evaluation_threshold_strategy)
+        val_metric = metrics.get(config['finetune']['val_metric'], None)
+        if val_metric is None:
+            logger.warning(f"Validation metric '{config['finetune']['val_metric']}' not found in metrics. Available keys: {metrics.keys()}")
 
-        logger.info(f"Epoch {epoch + 1} Val Loss: {avg_val_loss:.4f}, Val AUC Macro: {val_auc_macro:.4f}")
-        for k, v in val_metrics.items():
-            if isinstance(v, float):
-                logger.info(f"  {k}: {v:.4f}")
-            elif isinstance(v, list) or isinstance(v, np.ndarray):
-                logger.info(f"  {k}: {v}")
+        logger.info(f"Epoch {epoch + 1} validation loss: {avg_val_loss:.4f}, {config['finetune']['val_metric']}: {val_metric:.4f}")
+        tb_writer.add_scalar('Loss/val', avg_val_loss, epoch + 1)
+        tb_writer.add_scalar(f"Metric/{config['finetune']['val_metric']}", val_metric, epoch + 1)
 
-        tb_writer.add_scalar('Loss/val_epoch', avg_val_loss, epoch + 1)
-        tb_writer.add_scalar('Metrics/Val_AUC_Macro', val_auc_macro, epoch + 1)
-        for k, v in val_metrics.items():
-            if isinstance(v, float):
-                tb_writer.add_scalar(f'Metrics/Val_{k}', v, epoch + 1)
-            elif isinstance(v, dict):
-                for sub_k, sub_v in v.items():
-                    if isinstance(sub_v, float):
-                        tb_writer.add_scalar(f'Metrics/Val_{k}/{sub_k}', sub_v, epoch + 1)
-
-        # Append to history CSV
-        epoch_data = {
+        # Save history for CSV
+        history.append({
             'epoch': epoch + 1,
             'train_loss': avg_train_loss,
             'val_loss': avg_val_loss,
-            'val_auc_macro': val_auc_macro,
-            'learning_rate': current_lr
-        }
-        for k, v in val_metrics.items():
-            if isinstance(v, float):
-                epoch_data[f'val_{k}'] = v
-        history.append(epoch_data)
-        history_df = pd.DataFrame(history)
-        os.makedirs(os.path.dirname(history_filename), exist_ok=True)
-        history_df.to_csv(history_filename, index=False)
-        logger.info(f"Training history saved to {history_filename}")
+            config['finetune']['val_metric']: val_metric
+        })
 
         # Scheduler step
         if scheduler_type == 'ReduceLROnPlateau':
-            scheduler.step(val_auc_macro)
+            scheduler.step(val_metric)
         else:
             scheduler.step()
 
-        # Save checkpoints (last, epoch, best)
-        current_model_module = model.module if isinstance(model, torch.nn.DataParallel) else model
-
-        checkpoint_dir = config['results']['checkpoint_dir']
-        os.makedirs(checkpoint_dir, exist_ok=True)
-
-        # Last checkpoint
-        last_checkpoint_path = os.path.join(checkpoint_dir, f"{config['experiment_name']}_last.pth")
-        save_checkpoint({
-            'epoch': epoch + 1,
-            'model_state_dict': current_model_module.state_dict(),
-            'optimizer_state_dict': optimizer.state_dict(),
-            'scheduler_state_dict': scheduler.state_dict(),
-            'best_val_metric': best_val_metric,
-            'disease_labels': disease_labels,
-            'config': OmegaConf.to_container(config, resolve=True)
-        }, is_best=False, filename=last_checkpoint_path)
-        logger.info(f"Last checkpoint saved: {last_checkpoint_path}")
-
-        # Google Drive backup
-        drive_backup_dir = config['results'].get('drive_backup_checkpoint_dir')
-        if drive_backup_dir:
-            try:
-                os.makedirs(drive_backup_dir, exist_ok=True)
-                shutil.copy(last_checkpoint_path, os.path.join(drive_backup_dir, os.path.basename(last_checkpoint_path)))
-                logger.info(f"Backed up last checkpoint to Google Drive: {drive_backup_dir}")
-            except Exception as e:
-                logger.warning(f"Drive backup failed: {e}")
-
-        # Epoch checkpoints
-        save_freq = config['finetune'].get('save_freq', 10)
-        if (epoch + 1) % save_freq == 0 or (epoch + 1) == config['finetune']['epochs']:
-            epoch_checkpoint_path = os.path.join(checkpoint_dir, f"{config['experiment_name']}_epoch_{epoch+1}.pth")
-            save_checkpoint({
-                'epoch': epoch + 1,
-                'model_state_dict': current_model_module.state_dict(),
-                'optimizer_state_dict': optimizer.state_dict(),
-                'scheduler_state_dict': scheduler.state_dict(),
-                'best_val_metric': best_val_metric,
-                'disease_labels': disease_labels,
-                'config': OmegaConf.to_container(config, resolve=True)
-            }, is_best=False, filename=epoch_checkpoint_path)
-            logger.info(f"Epoch checkpoint saved: {epoch_checkpoint_path}")
-
-            if drive_backup_dir:
+        # Save checkpoint if best
+        if val_metric and val_metric > best_val_metric:
+            best_val_metric = val_metric
+            save_path = os.path.join(checkpoint_dir, f"{config['experiment_name']}_best.pth")
+            logger.info(f"New best model found at epoch {epoch + 1}, saving to {save_path}")
+            save_checkpoint(
+                state={
+                    'epoch': epoch + 1,
+                    'model_state_dict': model.state_dict() if not isinstance(model, nn.DataParallel) else model.module.state_dict(),
+                    'optimizer_state_dict': optimizer.state_dict(),
+                    'scheduler_state_dict': scheduler.state_dict(),
+                    'scaler': scaler.state_dict(),
+                    'best_val_metric': best_val_metric,
+                },
+                is_best=True,
+                filename=save_path
+            )
+            # Drive backup after save_checkpoint
+            if config['results'].get('drive_backup_checkpoint_dir') and os.path.exists(save_path):
                 try:
-                    shutil.copy(epoch_checkpoint_path, os.path.join(drive_backup_dir, os.path.basename(epoch_checkpoint_path)))
-                    logger.info(f"Backed up epoch checkpoint to Google Drive: {drive_backup_dir}")
+                    drive_backup_dir = config['results']['drive_backup_checkpoint_dir']
+                    os.makedirs(drive_backup_dir, exist_ok=True)
+                    backup_filename = os.path.basename(save_path)
+                    drive_backup_path_full = os.path.join(drive_backup_dir, backup_filename)
+                    shutil.copy(save_path, drive_backup_path_full)
+                    logger.info(f"Successfully backed up best checkpoint '{backup_filename}' to Google Drive at: {drive_backup_path_full}")
                 except Exception as e:
-                    logger.warning(f"Drive backup failed: {e}")
+                    logger.warning(f"Could not back up best checkpoint to Google Drive. Error: {e}")
 
-        # Best checkpoint
-        if val_auc_macro > best_val_metric:
-            best_val_metric = val_auc_macro
-            best_checkpoint_path = os.path.join(checkpoint_dir, f"{config['experiment_name']}_best.pth")
-            save_checkpoint({
-                'epoch': epoch + 1,
-                'model_state_dict': current_model_module.state_dict(),
-                'optimizer_state_dict': optimizer.state_dict(),
-                'scheduler_state_dict': scheduler.state_dict(),
-                'best_val_metric': best_val_metric,
-                'disease_labels': disease_labels,
-                'config': OmegaConf.to_container(config, resolve=True)
-            }, is_best=True, filename=best_checkpoint_path)
-            logger.info(f"New best checkpoint saved with Val AUC Macro: {best_val_metric:.4f}")
 
-            if drive_backup_dir:
+        # Save periodic checkpoint
+        if (epoch + 1) % config['finetune']['save_freq'] == 0:
+            save_path = os.path.join(checkpoint_dir, f"{config['experiment_name']}_epoch_{epoch+1}.pth")
+            logger.info(f"Saving checkpoint at epoch {epoch + 1} to {save_path}")
+            save_checkpoint(
+                state={
+                    'epoch': epoch + 1,
+                    'model_state_dict': model.state_dict() if not isinstance(model, nn.DataParallel) else model.module.state_dict(),
+                    'optimizer_state_dict': optimizer.state_dict(),
+                    'scheduler_state_dict': scheduler.state_dict(),
+                    'scaler': scaler.state_dict(),
+                    'best_val_metric': best_val_metric,
+                },
+                is_best=False,
+                filename=save_path
+            )
+            if config['results'].get('drive_backup_checkpoint_dir') and os.path.exists(save_path):
                 try:
-                    shutil.copy(best_checkpoint_path, os.path.join(drive_backup_dir, os.path.basename(best_checkpoint_path)))
-                    logger.info(f"Backed up best checkpoint to Google Drive: {drive_backup_dir}")
+                    drive_backup_dir = config['results']['drive_backup_checkpoint_dir']
+                    os.makedirs(drive_backup_dir, exist_ok=True)
+                    backup_filename = os.path.basename(save_path)
+                    drive_backup_path_full = os.path.join(drive_backup_dir, backup_filename)
+                    shutil.copy(save_path, drive_backup_path_full)
+                    logger.info(f"Successfully backed up checkpoint '{backup_filename}' to Google Drive at: {drive_backup_path_full}")
                 except Exception as e:
-                    logger.warning(f"Drive backup failed: {e}")
+                    logger.warning(f"Could not back up checkpoint to Google Drive. Error: {e}")
 
-        # Early stopping
+
         if early_stopping:
-            early_stopping(val_auc_macro, current_model_module, epoch)
+            early_stopping(val_metric, model)
             if early_stopping.early_stop:
-                logger.info("Early stopping triggered.")
+                logger.info(f"Early stopping at epoch {epoch + 1}")
                 break
 
-    logger.info(f"Training complete. Best Val AUC Macro: {best_val_metric:.4f}")
+        if ema:
+            ema.restore()
+
+    # Save training history CSV
+    df_history = pd.DataFrame(history)
+    df_history.to_csv(history_filename, index=False)
+    logger.info(f"Training history saved to {history_filename}")
 
     tb_writer.close()
+    logger.info("Training finished")
     return os.path.join(config['results']['checkpoint_dir'], f"{config['experiment_name']}_best.pth")
+
 
 
 if __name__ == '__main__':
@@ -411,3 +539,4 @@ if __name__ == '__main__':
     except Exception as e:
         print(f"Fine-tuning completed. Error in final logger setup: {e}")
         print(f"Best model at: {best_model_path}")
+

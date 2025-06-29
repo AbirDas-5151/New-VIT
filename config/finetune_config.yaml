@@ -1,8 +1,10 @@
-experiment_name: "NIH_ViT_ATS_CDSP_Finetune_Improved"
+# filename: finetune_config.yaml
+
+experiment_name: "NIH_ViT_ATS_CDSP_Finetune_Improved_v2"
 
 model:
   name: 'vit_base_patch16_224'
-  architecture_class: 'SelfSupervisedViTWithATS'   # Added explicit model class
+  architecture_class: 'SelfSupervisedViTWithATS'
   image_size: 224
   num_classes: 14
   pretrained_timm: false
@@ -16,48 +18,62 @@ data:
   dataset_name: 'NIH'
   paths:
     train_list_csv: '/content/dataset/data/NIH/train.csv'
-    val_list_csv:   '/content/dataset/data/NIH/valid.csv'
+    val_list_csv: '/content/dataset/data/NIH/valid.csv'
     train_image_dir: '/content/dataset/data/NIH/images/train/'
-    val_image_dir:   '/content/dataset/data/NIH/images/val/'
+    val_image_dir: '/content/dataset/data/NIH/images/val/'
   num_workers: 2
   chexpert_uncertainty_mode: 'ignore'
 
 finetune:
   batch_size: 32
-  epochs: 80
+  epochs: 100
   use_amp: true
-  use_cutmix: false
-  cutmix_prob: 0.5
-  use_mixup: false
-  mixup_prob: 0.5                 # Added mixup probability
-  label_smoothing_epsilon: 0.1
-  discriminative_lr: false
-  save_freq: 5
+
+  # ✅ Pretrained CDSP ViT path (make sure this is loaded in your script)
   pretrained_cdsp_path: '/content/cdsp_pretrained_epoch_100.pth'
-  val_metric: 'auc_macro'     # Added validation metric to track best model
-  use_ema: false                  # EMA disabled by default, set true to enable
-  ema_decay: 0.9999
-  freeze_backbone: false          # Backbone freeze disabled by default
-  unfreeze_epoch: 5
+
+  # ✅ Optimization
+  discriminative_lr: true
   optimizer:
-    lr: 0.00005
-    weight_decay: 0.001
+    lr: 0.0001               # Base LR
+    backbone_lr: 0.00005     # Lower LR for pretrained ViT backbone
+    head_lr: 0.0002          # Higher LR for classification head
+    weight_decay: 0.01
+
+  # ✅ Strong regularization
+  use_cutmix: true
+  cutmix_prob: 0.3           # Slightly safer than 0.5
+  use_mixup: true
+  mixup_prob: 0.3            # Slightly safer than 0.5
+
+  label_smoothing_epsilon: 0.0  # Disable smoothing unless explicitly testing
+
+  # ✅ EMA for stability
+  use_ema: true
+  ema_decay: 0.9998
+
+  # ✅ Early stopping and checkpointing
+  save_freq: 5
+  freeze_backbone: false
+  unfreeze_epoch: 0
+  val_metric: 'auc_macro'
+
+  early_stopping:
+    patience: 15
+    delta: 0.0002
+    mode: max
+
   scheduler:
-    type: "ReduceLROnPlateau"
-    patience: 5
-    factor: 0.1
-    min_lr: 1e-7
-    verbose: true
+    type: "CosineAnnealingWarmRestarts"
     T_0: 10
     T_mult: 2
     eta_min: 1e-7
+    verbose: true
+
   loss:
     loss_type: 'BCEWithLogitsLoss'
     use_class_balancing: true
-  early_stopping:
-    patience: 15
-    delta: 0.0001
-    mode: max
+
   augmentations:
     use_rand_augment: true
     rand_augment_n: 3
