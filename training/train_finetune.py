@@ -170,12 +170,27 @@ def load_cdsp_pretrained_weights(model, pretrained_path, logger):
     pretrained_dict = checkpoint.get('model_state_dict', checkpoint)
     model_dict = model.state_dict()
 
-    # Filter out mismatched keys
-    filtered_dict = {k: v for k, v in pretrained_dict.items() if k in model_dict and v.size() == model_dict[k].size()}
+    prefix_to_remove = "backbone."
+
+    # Remove only one 'backbone.' prefix
+    stripped_dict = {}
+    for k, v in pretrained_dict.items():
+        if k.startswith(prefix_to_remove):
+            new_key = k[len(prefix_to_remove):]
+        else:
+            new_key = k
+        stripped_dict[new_key] = v
+
+    # Filter keys present in model and with matching shape
+    filtered_dict = {k: v for k, v in stripped_dict.items() if k in model_dict and v.size() == model_dict[k].size()}
+
+    if len(filtered_dict) == 0:
+        logger.warning("⚠️ No matching keys found after prefix removal. Double-check your model and checkpoint.")
+    else:
+        logger.info(f"Loaded {len(filtered_dict)} pretrained weights.")
+
     model_dict.update(filtered_dict)
     model.load_state_dict(model_dict)
-    logger.info(f"Loaded {len(filtered_dict)} pretrained weights.")
-
 
 # --- Main finetuning function ---
 def finetune_main(config_path, resume_from_checkpoint=None):
