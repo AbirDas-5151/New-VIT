@@ -1,9 +1,5 @@
-src/models/custom_vit_ats.py
-src/self_supervision/cdsp_module.py
-src/evaluation/metrics.py
-src/utils.py
-src/training/train_utils.py
-src/models/classification_heads.py
-
-!PYTHONPATH=/content python -m src.training.train_finetune --config_path /content/src/config/finetune_config.yaml
-
+okay i will start the experiment from the beganning, that's mean the creating new dataset 
+the pretrain and finetune then other. But i don't want to miss anything. For example for the 
+dataset you said . Label Imbalance Remains Even After Stratification,  Label Noise in NIH, .
+ Mismatch Between Pretraining and Finetuning Labels,  Sample Size Might Still Be Too Small, 
+ Preprocessing is Not Included and many others. So I want to fix all of this...

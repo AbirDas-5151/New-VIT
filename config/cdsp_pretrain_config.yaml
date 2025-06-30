@@ -1,4 +1,4 @@
-# src/configs/cdsp_pretrain_nih.yaml
+# src/configs/cdsp_pretrain.yaml
 model:
   name: 'vit_base_patch16_224'
   image_size: 224 # Image size for ViT

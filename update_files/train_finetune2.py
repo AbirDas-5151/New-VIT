@@ -160,6 +160,38 @@ def load_checkpoint(checkpoint_path, model, optimizer=None, scheduler=None, scal
     return start_epoch, best_val_metric
 
 
+# --- Load pretrained CDSP weights with strict=False ---
+def load_cdsp_pretrained_weights(model, pretrained_path, logger):
+    if not pretrained_path or not os.path.exists(pretrained_path):
+        logger.warning(f"Pretrained CDSP path not found or empty: {pretrained_path}")
+        return
+    logger.info(f"Loading pretrained CDSP weights from {pretrained_path}")
+    checkpoint = torch.load(pretrained_path, map_location='cpu')
+    pretrained_dict = checkpoint.get('model_state_dict', checkpoint)
+    model_dict = model.state_dict()
+
+    prefix_to_remove = "backbone."
+
+    # Remove only one 'backbone.' prefix
+    stripped_dict = {}
+    for k, v in pretrained_dict.items():
+        if k.startswith(prefix_to_remove):
+            new_key = k[len(prefix_to_remove):]
+        else:
+            new_key = k
+        stripped_dict[new_key] = v
+
+    # Filter keys present in model and with matching shape
+    filtered_dict = {k: v for k, v in stripped_dict.items() if k in model_dict and v.size() == model_dict[k].size()}
+
+    if len(filtered_dict) == 0:
+        logger.warning("⚠️ No matching keys found after prefix removal. Double-check your model and checkpoint.")
+    else:
+        logger.info(f"Loaded {len(filtered_dict)} pretrained weights.")
+
+    model_dict.update(filtered_dict)
+    model.load_state_dict(model_dict)
+
 # --- Main finetuning function ---
 def finetune_main(config_path, resume_from_checkpoint=None):
     config = OmegaConf.load(config_path)
@@ -223,6 +255,10 @@ def finetune_main(config_path, resume_from_checkpoint=None):
         raise ValueError(f"Unknown model class: {model_architecture_class}")
     model = model.to(device)
 
+    # Load CDSP pretrained weights if not resuming checkpoint
+    if not resume_from_checkpoint and config['finetune'].get('pretrained_cdsp_path', None):
+        load_cdsp_pretrained_weights(model, config['finetune']['pretrained_cdsp_path'], logger)
+
     pos_weight = None
     if config['finetune']['loss'].get('use_class_balancing', False) and hasattr(train_loader.dataset, 'get_class_weights'):
         pos_weight = train_loader.dataset.get_class_weights().to(device)
@@ -243,6 +279,8 @@ def finetune_main(config_path, resume_from_checkpoint=None):
 
     # --- Set up optimizer with discriminative learning rates if specified ---
     if config['finetune'].get('discriminative_lr', False):
+        backbone_lr = config['finetune']['optimizer'].get('backbone_lr', config['finetune']['optimizer']['lr'])
+        head_lr = config['finetune']['optimizer'].get('head_lr', config['finetune']['optimizer']['lr'])
         backbone_params = []
         head_params = []
         for name, param in model.named_parameters():
@@ -251,12 +289,10 @@ def finetune_main(config_path, resume_from_checkpoint=None):
             else:
                 head_params.append(param)
         optimizer = optim.AdamW([
-            {'params': backbone_params, 'lr': config['finetune']['optimizer'].get('backbone_lr', config['finetune']['optimizer']['lr'])},
-            {'params': head_params, 'lr': config['finetune']['optimizer'].get('head_lr', config['finetune']['optimizer']['lr'])},
+            {'params': backbone_params, 'lr': backbone_lr},
+            {'params': head_params, 'lr': head_lr},
         ], weight_decay=config['finetune']['optimizer']['weight_decay'])
-        logger.info("Using discriminative learning rates: "
-                    f"backbone_lr={config['finetune']['optimizer'].get('backbone_lr')}, "
-                    f"head_lr={config['finetune']['optimizer'].get('head_lr')}")
+        logger.info(f"Using discriminative learning rates: backbone_lr={backbone_lr}, head_lr={head_lr}")
     else:
         optimizer = optim.AdamW(model.parameters(), lr=config['finetune']['optimizer']['lr'], weight_decay=config['finetune']['optimizer']['weight_decay'])
 
@@ -539,4 +575,3 @@ if __name__ == '__main__':
     except Exception as e:
         print(f"Fine-tuning completed. Error in final logger setup: {e}")
         print(f"Best model at: {best_model_path}")
-

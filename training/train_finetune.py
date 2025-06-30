@@ -160,7 +160,7 @@ def load_checkpoint(checkpoint_path, model, optimizer=None, scheduler=None, scal
     return start_epoch, best_val_metric
 
 
-# --- Load pretrained CDSP weights with strict=False ---
+# --- Load pretrained CDSP weights with strict=False and filter projection head ---
 def load_cdsp_pretrained_weights(model, pretrained_path, logger):
     if not pretrained_path or not os.path.exists(pretrained_path):
         logger.warning(f"Pretrained CDSP path not found or empty: {pretrained_path}")
@@ -172,25 +172,29 @@ def load_cdsp_pretrained_weights(model, pretrained_path, logger):
 
     prefix_to_remove = "backbone."
 
-    # Remove only one 'backbone.' prefix
+    # Remove only one 'backbone.' prefix and exclude projection head keys
     stripped_dict = {}
     for k, v in pretrained_dict.items():
         if k.startswith(prefix_to_remove):
             new_key = k[len(prefix_to_remove):]
         else:
             new_key = k
+        # Exclude projection head keys (assuming keys like 'head.', 'proj.', or similar)
+        if 'head' in new_key or 'proj' in new_key:
+            continue
         stripped_dict[new_key] = v
 
     # Filter keys present in model and with matching shape
     filtered_dict = {k: v for k, v in stripped_dict.items() if k in model_dict and v.size() == model_dict[k].size()}
 
     if len(filtered_dict) == 0:
-        logger.warning("⚠️ No matching keys found after prefix removal. Double-check your model and checkpoint.")
+        logger.warning("⚠️ No matching keys found after prefix removal and filtering. Double-check your model and checkpoint.")
     else:
-        logger.info(f"Loaded {len(filtered_dict)} pretrained weights.")
+        logger.info(f"Loaded {len(filtered_dict)} pretrained weights (excluding projection head).")
 
     model_dict.update(filtered_dict)
     model.load_state_dict(model_dict)
+
 
 # --- Main finetuning function ---
 def finetune_main(config_path, resume_from_checkpoint=None):
@@ -424,7 +428,6 @@ def finetune_main(config_path, resume_from_checkpoint=None):
         logger.info(f"Epoch {epoch + 1} training loss: {avg_train_loss:.4f}")
         tb_writer.add_scalar('Loss/train', avg_train_loss, epoch + 1)
 
-
         # Validation
         model.eval()
         if ema:
@@ -506,7 +509,6 @@ def finetune_main(config_path, resume_from_checkpoint=None):
                 except Exception as e:
                     logger.warning(f"Could not back up best checkpoint to Google Drive. Error: {e}")
 
-
         # Save periodic checkpoint
         if (epoch + 1) % config['finetune']['save_freq'] == 0:
             save_path = os.path.join(checkpoint_dir, f"{config['experiment_name']}_epoch_{epoch+1}.pth")
@@ -534,7 +536,6 @@ def finetune_main(config_path, resume_from_checkpoint=None):
                 except Exception as e:
                     logger.warning(f"Could not back up checkpoint to Google Drive. Error: {e}")
 
-
         if early_stopping:
             early_stopping(val_metric, model)
             if early_stopping.early_stop:
@@ -552,7 +553,6 @@ def finetune_main(config_path, resume_from_checkpoint=None):
     tb_writer.close()
     logger.info("Training finished")
     return os.path.join(config['results']['checkpoint_dir'], f"{config['experiment_name']}_best.pth")
-
 
 
 if __name__ == '__main__':
