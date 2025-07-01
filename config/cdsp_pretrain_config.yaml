@@ -18,9 +18,9 @@ data:
 
 pretrain:
   batch_size: 32 # Large batches are good for contrastive learning
-  epochs: 100
+  epochs: 150
   use_amp: true # Mixed precision
-  save_freq: 10 # Save backbone every 10 epochs
+  save_freq: 5 # Save backbone every 10 epochs
   optimizer:
     lr: 0.0005 # Learning rate for pretraining2
     weight_decay: 0.01
