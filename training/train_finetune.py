@@ -147,7 +147,7 @@ def mixup_data(x, y, alpha=1.0):
 
 # --- Checkpoint loading ---
 def load_checkpoint(checkpoint_path, model, optimizer=None, scheduler=None, scaler=None):
-    checkpoint = torch.load(checkpoint_path, map_location='cpu')
+    checkpoint = torch.load(checkpoint_path, map_location='cpu',weights_only=False)
     model.load_state_dict(checkpoint['model_state_dict'])
     if optimizer and 'optimizer_state_dict' in checkpoint:
         optimizer.load_state_dict(checkpoint['optimizer_state_dict'])
@@ -166,7 +166,7 @@ def load_cdsp_pretrained_weights(model, pretrained_path, logger):
         logger.warning(f"Pretrained CDSP path not found or empty: {pretrained_path}")
         return
     logger.info(f"Loading pretrained CDSP weights from {pretrained_path}")
-    checkpoint = torch.load(pretrained_path, map_location='cpu')
+    checkpoint = torch.load(pretrained_path, map_location='cpu', weights_only=False)
     pretrained_dict = checkpoint.get('model_state_dict', checkpoint)
     model_dict = model.state_dict()
 

@@ -26,11 +26,11 @@ data:
 
 finetune:
   batch_size: 32
-  epochs: 100
+  epochs: 80
   use_amp: true
 
   # ✅ Pretrained CDSP ViT path (make sure this is loaded in your script)
-  pretrained_cdsp_path: '/content/cdsp_pretrained_epoch_100.pth'
+  pretrained_cdsp_path: '/content/cdsp_pretrained_epoch_70.pth'
 
   # ✅ Optimization
   discriminative_lr: true
