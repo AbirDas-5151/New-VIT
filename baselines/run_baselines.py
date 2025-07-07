@@ -176,13 +176,20 @@ def train_baseline_model(model, model_name_str, config, device, logger):
             # Only save the best.pth when there's an improvement
             current_model_module = model.module if isinstance(model, torch.nn.DataParallel) else model
             local_best_checkpoint_path = os.path.join(config['results']['checkpoint_dir'], f"{experiment_name}_best.pth")
+            
+            # Define a temporary filename for the current epoch's checkpoint
+            # This ensures 'filename' always points to the current epoch's save,
+            # and 'best_filename' is used for the best model copy.
+            current_epoch_checkpoint_filename = os.path.join(config['results']['checkpoint_dir'], f"{experiment_name}_current_epoch.pth")
+
             save_checkpoint({
                 'epoch': epoch + 1, 'model_state_dict': current_model_module.state_dict(),
                 'optimizer_state_dict': optimizer.state_dict(), 'scheduler_state_dict': scheduler.state_dict(),
                 'best_val_metric': best_val_metric, 'disease_labels': disease_labels, 'config': config,
                 'model_name_str': model_name_str, 'num_classes': num_classes
-            }, is_best, # is_best will be True here
-            best_filename=local_best_checkpoint_path) # Pass the full path
+            }, is_best, # is_best will be True here if there's an improvement
+            filename=current_epoch_checkpoint_filename, # Pass the temporary filename for current epoch
+            best_filename=local_best_checkpoint_path) # Pass the full path for the best model
 
             logger.info(f"New best validation AUC Macro for {model_name_str}: {best_val_metric:.4f}")
             logger.info(f"Best model checkpoint saved locally to {local_best_checkpoint_path}")

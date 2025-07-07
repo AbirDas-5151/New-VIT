@@ -7,25 +7,35 @@ import logging # Import logging
 # If this file is used standalone, it will fall back to basic logging.
 logger = logging.getLogger(__name__)
 
-def save_checkpoint(state, is_best, filename='checkpoint.pth', best_filename_suffix='_best.pth'):
+def save_checkpoint(state, is_best, filename='checkpoint.pth', best_filename=None):
     """
     Saves training checkpoint.
     Args:
         state (dict): Dictionary containing model, optimizer, scheduler states, epoch, etc.
         is_best (bool): True if this is the best model so far based on validation metric.
         filename (str): Base filename for the current checkpoint (e.g., 'model_epoch_XX.pth').
-        best_filename_suffix (str): Suffix for the best model filename (e.g., '_best.pth').
+                        This file is always saved.
+        best_filename (str, optional): Full path where the 'best' model checkpoint should be saved.
+                                       If is_best is True and this is provided, the current checkpoint
+                                       will be copied to this path.
     """
+    # Always save the current checkpoint to 'filename'
     torch.save(state, filename)
     logger.info(f"Checkpoint saved locally to {filename}")
 
+    # If this is the best model, also save a copy to the designated best_filename path
     if is_best:
-        best_filename = filename.replace('.pth', best_filename_suffix)
+        if best_filename is None:
+            # Fallback if best_filename is not explicitly provided, derive from filename
+            best_filename = filename.replace('.pth', '_best.pth')
+
         try:
+            # Ensure the directory for the best_filename exists
+            os.makedirs(os.path.dirname(best_filename), exist_ok=True)
             shutil.copyfile(filename, best_filename)
             logger.info(f"Saved new best model to {best_filename}")
         except Exception as e:
-            logger.error(f"Error copying best checkpoint: {e}")
+            logger.error(f"Error copying best checkpoint to {best_filename}: {e}")
 
 def load_pretrained_weights(model, checkpoint_path, module_key='model_state_dict', main_logger=None):
     """
