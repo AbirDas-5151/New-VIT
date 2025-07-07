@@ -6,14 +6,14 @@ data:
     train_val_list_csv: '/content/dataset/data/NIH/combined_pretrain.csv'
     test_list_csv: '/content/dataset/data/NIH/test.csv'
     official_test_list_csv: '/content/dataset/data/NIH/test.csv'
-    image_dir: '/content/dataset/data/NIH/images/' # <--- CHANGE THIS LINE!
+    image_dir: '/content/dataset/data/NIH/images/'  # ✅ Make sure this is correctly aligned
 
   num_workers: 2
   chexpert_uncertainty_mode: 'ignore' # Not relevant for NIH
 
 training: # General training hyperparams for all baselines unless overridden
   batch_size: 32
-  epochs: 10
+  epochs: 50
   use_amp: true
   label_smoothing_epsilon: 0.1
   optimizer:

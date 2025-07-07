@@ -40,8 +40,8 @@ def train_baseline_model(model, model_name_str, config, device, logger):
         train_csv=config['data']['paths']['train_val_list_csv'],
         val_csv=config['data']['paths']['test_list_csv'],
         # Explicitly pass separate image directories for train and val
-        train_image_dir='/content/data/NIH_Sample_Stratified/NIH_Sample_Stratified/images_train/', # Hardcoded correct path
-        val_image_dir='/content/data/NIH_Sample_Stratified/NIH_Sample_Stratified/images_valid/',   # Hardcoded correct path
+        train_image_dir=config['data']['paths']['image_dir'], # Hardcoded correct path
+        val_image_dir = config['data']['paths']['image_dir'],   # Hardcoded correct path
         batch_size=config['training']['batch_size'],
         image_size=img_size,
         num_workers=config['data']['num_workers'],

@@ -48,6 +48,7 @@ class NIHChestXrayDataset(Dataset):
         # Filter for images existing in the directory
         # This is CRUCIAL for robustness and prevents FileNotFoundError during __getitem__
         initial_len = len(self.df)
+        self.df['Image Index'] = self.df['Image Index'].str.strip()
         self.df['full_img_path'] = self.df['Image Index'].apply(lambda x: os.path.join(self.img_dir, x))
         self.df = self.df[self.df['full_img_path'].apply(os.path.exists)].reset_index(drop=True)
 

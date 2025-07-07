@@ -2,7 +2,7 @@
 eval_run_name: "NIH_ViT_ATS_CDSP_Final_Evaluation" # Name for output files
 
 # Path to the specific model checkpoint to evaluate
-checkpoint_path: "/content/drive/MyDrive/checkpoints/Finetune/NIH_ViT_ATS_CDSP_Finetune_Improved_best_earlystop.pth"
+checkpoint_path: "/content/NIH_ViT_ATS_CDSP_Finetune_Improved_v2_best.pth"
 
 # Definition of the model architecture that was trained.
 # This should match the config used during its training, especially `architecture_class` and structure.
