@@ -61,4 +61,4 @@ baseline_specific_configs:
       name: 'vit_base_patch16_224'
       pretrained: true
       image_size: 224 # This should match the model name
-      global_pool: 'cls' # Use CLS token for classification
+      global_pool: 'token' # Use CLS token for classification
