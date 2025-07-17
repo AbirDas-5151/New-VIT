@@ -7,19 +7,19 @@ data:
   paths:
     # IMPORTANT: Update these paths to your actual data locations
     # For your current setup, where train and validation images are in separate folders:
-    train_image_dir: "/content/data/NIH_Sample_Stratified/NIH_Sample_Stratified/images_train/"
-    val_image_dir: "/content/data/NIH_Sample_Stratified/NIH_Sample_Stratified/images_valid/"
+    train_image_dir: "/content/dataset/data/NIH/images/train/"
+    val_image_dir: "/content/dataset/data/NIH/images/valid/"
     
     # CSV files:
-    train_list_csv: "/content/data/NIH_Sample_Stratified/NIH_Sample_Stratified/sample_nih.csv" # For fine-tuning
-    val_list_csv: "/content/data/NIH_Sample_Stratified/NIH_Sample_Stratified/sample_nih_valid.csv" # For fine-tuning
+    train_list_csv: "/content/dataset/data/NIH/train.csv" # For fine-tuning
+    val_list_csv: "/content/dataset/data/NIH/valid.csv" # For fine-tuning
     
     # Since you don't have a separate test set yet, set this to null
-    official_test_list_csv: null # For final evaluation
+    official_test_list_csv: "/content/dataset/data/NIH/test.csv"
     
     # For CDSP pretraining, you might use a combined train+val or a larger dataset
     # For now, you will need to create a combined CSV (e.g., by concatenating sample_nih.csv and sample_nih_valid.csv)
-    train_val_list_csv: "/content/data/NIH_Sample_Stratified/NIH_Sample_Stratified/sample_nih_combined_train_val.csv" # You'll need to create this file
+    train_val_list_csv: "/content/dataset/data/NIH/combined_pretrain.csv" # You'll need to create this file
   
   num_workers: 2
   chexpert_uncertainty_mode: "ignore" # 'ignore', 'U-positive', 'U-negative'
@@ -39,13 +39,14 @@ model:
 # --- Pretraining Configuration (Base for CDSP) ---
 pretrain_config_base:
   pretrain:
+    image_size: 224
     batch_size: 32 # Use the default batch size for pretraining as defined in your base config
-    epochs: 1 # Default epochs for pretraining
+    epochs: 10 # Default epochs for pretraining
     optimizer:
       lr: 0.0001
       weight_decay: 0.0001
     use_amp: true
-    save_freq: 1 # Save every 3 epochs
+    save_freq: 5 # Save every 5 epochs
     cdsp:
       projection_hidden_dim: 2048 # Default projection dimensions from base config
       projection_out_dim: 128
@@ -64,7 +65,8 @@ pretrain_config_base:
 # --- Fine-tuning Configuration (Base) ---
 finetune_config_base:
   finetune:
-    epochs: 1
+    image_size: 224
+    epochs: 10
     batch_size: 32
     optimizer:
       lr: 0.00005
@@ -72,7 +74,7 @@ finetune_config_base:
     scheduler:
       patience: 2 # For ReduceLROnPlateau
     early_stopping:
-      patience: 2
+      patience: 3
       delta: 0.001
     use_amp: true
     label_smoothing_epsilon: 0.0

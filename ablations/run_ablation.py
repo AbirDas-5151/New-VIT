@@ -1,3 +1,5 @@
+#Run Ablation Studies Script
+
 import torch
 import torch.nn as nn
 import os
@@ -21,7 +23,7 @@ def run_ablation_study(ablation_config_path, main_config_path):
     main_cfg = OmegaConf.load(main_config_path)
 
     logger = setup_logging(os.path.join(main_cfg.logging.log_dir, 'run_ablation.log'))
-    logger.info(f"Starting Ablation Studies with config: {OmegaConf.to_yaml(ablation_cfg)}")
+    #logger.info(f"Starting Ablation Studies with config: {OmegaConf.to_yaml(ablation_cfg)}")
 
     ablation_results = []
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
