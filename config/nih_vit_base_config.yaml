@@ -7,8 +7,8 @@ data:
   paths:
     # IMPORTANT: Update these paths to your actual data locations
     # For your current setup, where train and validation images are in separate folders:
-    train_image_dir: "/content/dataset/data/NIH/images/train/"
-    val_image_dir: "/content/dataset/data/NIH/images/valid/"
+    train_image_dir: "/content/dataset/data/NIH/images/"
+    val_image_dir: "/content/dataset/data/NIH/images/"
     
     # CSV files:
     train_list_csv: "/content/dataset/data/NIH/train.csv" # For fine-tuning
