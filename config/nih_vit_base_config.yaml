@@ -1,28 +1,28 @@
 # src/configs/nih_vit_base_config.yaml
 # This is the main, base configuration for NIH Chest X-ray experiments with ViT+ATS+CDSP
 
+
 # --- Data Configuration ---
 data:
   dataset_name: "NIH"
   paths:
-    # IMPORTANT: Update these paths to your actual data locations
-    # For your current setup, where train and validation images are in separate folders:
-    train_image_dir: "/content/dataset/data/NIH/images/"
-    val_image_dir: "/content/dataset/data/NIH/images/"
+    # Set the image directories to the folder that directly contains the image files.
+    # The filenames in your CSVs already contain 'images/'.
+    # This change assumes your data loader combines 'train_image_dir' and 'images/...' correctly.
+    train_image_dir: "/content/dataset/data/NIH/"
+    val_image_dir: "/content/dataset/data/NIH/"
+    
+    # Corrected path for the test image directory to match the pattern
+    test_image_dir: "/content/dataset/data/NIH/"
     
     # CSV files:
-    train_list_csv: "/content/dataset/data/NIH/train.csv" # For fine-tuning
-    val_list_csv: "/content/dataset/data/NIH/valid.csv" # For fine-tuning
-    
-    # Since you don't have a separate test set yet, set this to null
+    train_list_csv: "/content/dataset/data/NIH/combined_pretrain.csv"
+    val_list_csv: "/content/dataset/data/NIH/valid.csv"
     official_test_list_csv: "/content/dataset/data/NIH/test.csv"
-    
-    # For CDSP pretraining, you might use a combined train+val or a larger dataset
-    # For now, you will need to create a combined CSV (e.g., by concatenating sample_nih.csv and sample_nih_valid.csv)
-    train_val_list_csv: "/content/dataset/data/NIH/combined_pretrain.csv" # You'll need to create this file
+    train_val_list_csv: "/content/dataset/data/NIH/combined_pretrain.csv"
   
   num_workers: 2
-  chexpert_uncertainty_mode: "ignore" # 'ignore', 'U-positive', 'U-negative'
+  chexpert_uncertainty_mode: "ignore"
 
 # --- Model Configuration (Default ViT+ATS+CDSP settings) ---
 model:
@@ -41,12 +41,12 @@ pretrain_config_base:
   pretrain:
     image_size: 224
     batch_size: 32 # Use the default batch size for pretraining as defined in your base config
-    epochs: 10 # Default epochs for pretraining
+    epochs: 1 # Default epochs for pretraining
     optimizer:
       lr: 0.0001
       weight_decay: 0.0001
     use_amp: true
-    save_freq: 5 # Save every 5 epochs
+    save_freq: 1 # Save every 5 epochs
     cdsp:
       projection_hidden_dim: 2048 # Default projection dimensions from base config
       projection_out_dim: 128
@@ -66,7 +66,7 @@ pretrain_config_base:
 finetune_config_base:
   finetune:
     image_size: 224
-    epochs: 10
+    epochs: 1
     batch_size: 32
     optimizer:
       lr: 0.00005
@@ -74,7 +74,7 @@ finetune_config_base:
     scheduler:
       patience: 2 # For ReduceLROnPlateau
     early_stopping:
-      patience: 3
+      patience: 2
       delta: 0.001
     use_amp: true
     label_smoothing_epsilon: 0.0
@@ -82,6 +82,10 @@ finetune_config_base:
       use_rand_augment: true
       rand_augment_n: 2
       rand_augment_m: 9
+    # FINAL FIX: Change "auroc" to "auc_macro" to match the available metric keys.
+    val_metric: "auc_macro" 
+    # Add this key to specify how often to save checkpoints during fine-tuning
+    save_freq: 1
   # Note: 'data', 'model', 'results', 'logging' keys here are for context,
   # but `run_ablation.py` will pull them from the main level config.
   # pretrained_cdsp_path will be set by run_ablation.py based on pretrain step

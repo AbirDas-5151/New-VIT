@@ -9,13 +9,13 @@ studies:
       ats_locations: null
     pretrain_overrides:
       pretrain:
-        epochs: 10
+        epochs: 1
         batch_size: 32
         optimizer:
           lr: 0.0001
           weight_decay: 0.0001
         use_amp: true
-        save_freq: 5
+        save_freq: 1
         cdsp:
           projection_hidden_dim: 2048
           projection_out_dim: 128
@@ -28,7 +28,7 @@ studies:
           rand_augment_m: 9
     finetune_overrides:
       finetune:
-        epochs: 10
+        epochs: 1
         batch_size: 32
         use_amp: true
         optimizer:
@@ -57,13 +57,13 @@ studies:
     model_params: {}
     pretrain_overrides:
       pretrain:
-        epochs: 10
+        epochs: 1
         batch_size: 32
         optimizer:
           lr: 0.0001
           weight_decay: 0.0001
         use_amp: true
-        save_freq: 5
+        save_freq: 1
         cdsp:
           module_type: simclr
           loss_type: nt_xent
@@ -77,7 +77,7 @@ studies:
           rand_augment_m: 9
     finetune_overrides:
       finetune:
-        epochs: 10
+        epochs: 1
         batch_size: 32
         use_amp: true
         optimizer:
@@ -110,7 +110,7 @@ studies:
       image_size: 224
     finetune_overrides:
       finetune:
-        epochs: 10
+        epochs: 1
         batch_size: 32
         use_amp: true
         pretrained_cdsp_path: null
@@ -147,7 +147,7 @@ studies:
         target_layer_name: layer4
     finetune_overrides:
       finetune:
-        epochs: 10
+        epochs: 1
         batch_size: 32
         use_amp: true
         pretrained_cdsp_path: null
