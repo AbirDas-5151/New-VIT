@@ -41,12 +41,12 @@ pretrain_config_base:
   pretrain:
     image_size: 224
     batch_size: 32 # Use the default batch size for pretraining as defined in your base config
-    epochs: 1 # Default epochs for pretraining
+    epochs: 10 # Default epochs for pretraining
     optimizer:
       lr: 0.0001
       weight_decay: 0.0001
     use_amp: true
-    save_freq: 1 # Save every 5 epochs
+    save_freq: 10 # Save every 5 epochs
     cdsp:
       projection_hidden_dim: 2048 # Default projection dimensions from base config
       projection_out_dim: 128
@@ -66,7 +66,7 @@ pretrain_config_base:
 finetune_config_base:
   finetune:
     image_size: 224
-    epochs: 1
+    epochs: 10
     batch_size: 32
     optimizer:
       lr: 0.00005
@@ -85,7 +85,7 @@ finetune_config_base:
     # FINAL FIX: Change "auroc" to "auc_macro" to match the available metric keys.
     val_metric: "auc_macro" 
     # Add this key to specify how often to save checkpoints during fine-tuning
-    save_freq: 1
+    save_freq: 10
   # Note: 'data', 'model', 'results', 'logging' keys here are for context,
   # but `run_ablation.py` will pull them from the main level config.
   # pretrained_cdsp_path will be set by run_ablation.py based on pretrain step
