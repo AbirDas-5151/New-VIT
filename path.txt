@@ -1,12 +1,3 @@
- - name: "CheXpert_Trained_On_NIH_Test"
-    source_dataset_name: "CheXpert"  # Model was trained on CheXpert
-    target_dataset_name: "NIH"       # Model will be tested on NIH
-    model_checkpoint_path: "/content/checkpoint.pth.tar" # <--- IMPORTANT: Update with the actual path to your CheXpert-trained model checkpoint!
-    batch_size: 32
-    target_dataset_config:
-      paths:
-        test_list_csv: '/content/data/NIH_Sample_Stratified/NIH_Sample_Stratified/sample_nih_valid.csv' # <--- IMPORTANT: Update with the actual path to your NIH test CSV
-        image_dir: '/content/data/NIH_Sample_Stratified/NIH_Sample_Stratified/images_valid/'                   # <--- IMPORTANT: Update with the actual path to your NIH image root directory
-      # You might also need to specify NIH-specific labels if your model was trained on a subset
-      # For example: nih_disease_labels: ['Atelectasis', 'Cardiomegaly', 'Effusion', 'Infiltrate']
-      nih_disease_labels: null # Set this if you need to filter/map NIH labels
+Atelectasis', 'Cardiomegaly', 'Effusion', 'Infiltration',
+    'Mass', 'Nodule', 'Pneumonia', 'Pneumothorax', 'Consolidation',
+    'Edema', 'Emphysema', 'Fibrosis', 'Pleural_Thickening', 'Hernia'
