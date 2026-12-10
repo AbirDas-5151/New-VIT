@@ -54,7 +54,7 @@ Next steps:
 ## Project structure
 
 ```
-New-VIT/
+chestxray-vit-ats/
 ├── configs/                  # YAML configs for every experiment
 ├── src/
 │   ├── models/               # ViT + ATS, ResNet + ATS, ATS module, classification heads
@@ -78,8 +78,8 @@ New-VIT/
 ## Setup
 
 ```bash
-git clone https://github.com/AbirDas-5151/New-VIT.git
-cd New-VIT
+git clone https://github.com/AbirDas-5151/chestxray-vit-ats.git
+cd chestxray-vit-ats
 pip install -r requirements.txt
 ```
 
