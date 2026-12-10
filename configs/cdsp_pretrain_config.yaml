@@ -1,0 +1,44 @@
+# src/configs/cdsp_pretrain.yaml
+model:
+  name: 'vit_base_patch16_224'
+  image_size: 224 # Image size for ViT
+  pretrained_timm: true # Use ImageNet pretrained weights for ViT backbone initially
+  ats:
+    suppression_ratio: 0.6 # Keep 60% of tokens
+    locations: [2, 5, 8] # Before blocks 2, 5, 8
+  global_pool: 'cls' # or 'avg'
+
+data:
+  dataset_name: 'NIH'
+  paths:
+    train_val_list_csv: 'data/NIH/combined_pretrain.csv'
+    image_dir: 'data/NIH/images/'
+  num_workers: 2  # Reduce for Colab
+
+
+pretrain:
+  batch_size: 32 # Large batches are good for contrastive learning
+  epochs: 150
+  use_amp: true # Mixed precision
+  save_freq: 5 # Save backbone every 10 epochs
+  optimizer:
+    lr: 0.0005 # Learning rate for pretraining2
+    weight_decay: 0.01
+  augmentations:
+    use_rand_augment: true
+    rand_augment_n: 2
+    rand_augment_m: 9
+  cdsp:
+    projection_hidden_dim: 4096
+    projection_out_dim: 256
+    loss_type: 'nt_xent' # 'nt_xent' or 'barlow_twins'
+    temperature: 0.5 # For nt_xent
+    barlow_lambda: 0.0051 # For barlow_twins
+
+logging:
+  log_dir: './results/logs/' # Path relative to project root
+
+results:
+  checkpoint_dir: 'results/checkpoints/cdsp_pretrained/'
+  # ADD THIS NEW LINE:
+  drive_backup_checkpoint_dir: 'checkpoints/cdsp_pretrained/' # Google Drive path

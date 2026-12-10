@@ -1,0 +1,72 @@
+# src/configs/cross_dataset_config.yaml
+
+logging:
+  log_dir: './results/logs/'
+use_amp_eval: true # Use mixed precision for evaluation inference
+
+data_defaults:
+  num_workers: 32
+
+results:
+  domain_transfer_dir: 'results/domain_transfer/' # Where to save CSV reports
+
+evaluation_tasks:
+  - name: "NIH_Main_Trained_On_CheXpert_Test"
+    source_dataset_name: "NIH"
+    target_dataset_name: "CheXpert"
+    model_checkpoint_path: "checkpoints/NIH_ViT_ATS_CDSP/Ablation_ViT_ATS_SimCLR_NIH_finetune_checkpoints/Ablation_ViT_ATS_SimCLR_NIH_best.pth"
+    batch_size: 32
+    architecture_class: "SelfSupervisedViTWithATS"
+    disease_labels: ['Atelectasis', 'Cardiomegaly', 'Consolidation', 'Edema', 'Effusion']
+    num_classes: 5
+    target_dataset_config:
+      paths:
+        test_list_csv: 'data/NIH/test.csv'
+        image_dir_root: 'data/NIH/images/test/'
+      chexpert_uncertainty_mode: 'to_negative'
+      chexpert_disease_labels_subset: ['Atelectasis', 'Cardiomegaly', 'Consolidation', 'Edema', 'Effusion']
+
+  - name: "Ablation_ATS_on_ResNet50_on_CheXpert_Test"
+    source_dataset_name: "NIH"
+    target_dataset_name: "CheXpert"
+    model_checkpoint_path: "checkpoints/NIH_ViT_ATS_CDSP/Ablation_ATS_on_ResNet50_NIH_finetune_checkpoints/Ablation_ATS_on_ResNet50_NIH_best.pth"
+    batch_size: 32
+    architecture_class: "SelfSupervisedViTWithATS"
+    disease_labels: ['Atelectasis', 'Cardiomegaly', 'Consolidation', 'Edema', 'Effusion']
+    num_classes: 5
+    target_dataset_config:
+      paths:
+        test_list_csv: 'data/NIH/test.csv'
+        image_dir_root: 'data/NIH/images/test/'
+      chexpert_uncertainty_mode: 'to_negative'
+      chexpert_disease_labels_subset: ['Atelectasis', 'Cardiomegaly', 'Consolidation', 'Edema', 'Effusion']
+
+  - name: "NIH_ViT_CDSP_No_ATS_on_CheXpert_Test"
+    source_dataset_name: "NIH"
+    target_dataset_name: "CheXpert"
+    model_checkpoint_path: "checkpoints/NIH_ViT_ATS_CDSP/Ablation_ViT_CDSP_No_ATS_NIH_finetune_checkpoints/Ablation_ViT_CDSP_No_ATS_NIH_best.pth"
+    batch_size: 32
+    architecture_class: "SelfSupervisedViTWithATS"
+    disease_labels: ['Atelectasis', 'Cardiomegaly', 'Consolidation', 'Edema', 'Effusion']
+    num_classes: 5
+    target_dataset_config:
+      paths:
+        test_list_csv: 'data/NIH/test.csv'
+        image_dir_root: 'data/NIH/images/test/'
+      chexpert_uncertainty_mode: 'to_negative'
+      chexpert_disease_labels_subset: ['Atelectasis', 'Cardiomegaly', 'Consolidation', 'Edema', 'Effusion']
+
+  - name: "Ablation_ViT_No_ATS_No_CDSP_NIH_on_CheXpert_Test"
+    source_dataset_name: "NIH"
+    target_dataset_name: "CheXpert"
+    model_checkpoint_path: "checkpoints/NIH_ViT_ATS_CDSP/Ablation_ViT_No_ATS_No_CDSP_NIH_finetune_checkpoints/Ablation_ViT_No_ATS_No_CDSP_NIH_best.pth"
+    batch_size: 32
+    architecture_class: "SelfSupervisedViTWithATS"
+    disease_labels: ['Atelectasis', 'Cardiomegaly', 'Consolidation', 'Edema', 'Effusion']
+    num_classes: 5
+    target_dataset_config:
+      paths:
+        test_list_csv: 'data/NIH/test.csv'
+        image_dir_root: 'data/NIH/images/test/'
+      chexpert_uncertainty_mode: 'to_negative'
+      chexpert_disease_labels_subset: ['Atelectasis', 'Cardiomegaly', 'Consolidation', 'Edema', 'Effusion']

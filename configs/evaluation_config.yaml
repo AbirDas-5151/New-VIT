@@ -1,0 +1,49 @@
+# src/configs/evaluation_config.yaml
+eval_run_name: "NIH_ViT_ATS_CDSP_Final_Evaluation" # Name for output files
+
+# Path to the specific model checkpoint to evaluate
+checkpoint_path: "checkpoints/NIH_ViT_ATS_CDSP_Finetune_Improved_v2_best.pth"
+
+# Definition of the model architecture that was trained.
+# This should match the config used during its training, especially `architecture_class` and structure.
+model_definition:
+  architecture_class: 'SelfSupervisedViTWithATS' # Critical for model instantiation
+  name: 'vit_base_patch16_224'
+  image_size: 224
+  # num_classes will be inferred from checkpoint's disease_labels if not present, but good to have.
+  num_classes: 14 # For NIH.
+  ats:
+    suppression_ratio: 0.6
+    locations: [2, 5, 8]
+  global_pool: 'cls'
+  evaluation_threshold: 'optimal_per_class' # or a float like 0.5. Used by calculate_metrics
+
+# Configuration for the test dataset loader
+test_data:
+  dataset_name: 'NIH' # or 'CheXpert'
+  data_config: # Paths for the test dataset
+    # Ensure this points to the *actual* test set, not validation set.
+    #train_list_csv: 'data/NIH_sample/sample_nih.csv' # Path to test CSV
+    #image_dir: 'data/NIH_sample/images_train/'
+    
+    test_list_csv: 'data/NIH/test.csv' # Path to test CSV
+    # CHANGE THIS LINE:
+    test_image_dir: 'data/NIH/images/test/' # <--- Changed from 'image_dir' to 'test_image_dir'
+    # For CheXpert example:
+    # test_list_csv: '/path/to/CheXpert-v1.0/valid.csv' # (if valid is used as test)
+    # image_dir_root: '/path/to/CheXpert-v1.0/'
+  batch_size: 32 # Should match finetune batch size, can be adjusted based on GPU memory
+  image_size: 224 # Should match model_definition.image_size, can be omitted to use model's
+  num_workers: 2
+  use_amp_eval: true # Use mixed precision for evaluation inference
+  # chexpert_uncertainty_mode: 'to_negative' # if dataset_name is CheXpert
+  # Define the exact set of labels for the test loader to ensure consistency.
+  # If not provided, dataset's default or all labels will be used.
+  # nih_disease_labels: ['Atelectasis', 'Cardiomegaly', ...] # Full list for NIH
+  # chexpert_disease_labels_subset: ['Atelectasis', 'Cardiomegaly', ...] # Subset for CheXpert
+
+results_output_dir: "results/evaluation_jsons/test/"
+
+# Optional: logging configuration (usually handled by setup_logging default)
+# logging:
+#   log_dir: './results/logs/'

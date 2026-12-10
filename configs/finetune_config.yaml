@@ -1,0 +1,87 @@
+# filename: finetune_config.yaml
+
+experiment_name: "NIH_ViT_ATS_CDSP_Finetune_Improved_v2"
+
+model:
+  name: 'vit_base_patch16_224'
+  architecture_class: 'SelfSupervisedViTWithATS'
+  image_size: 224
+  num_classes: 14
+  pretrained_timm: false
+  ats:
+    suppression_ratio: 0.6
+    locations: [2, 5, 8]
+  global_pool: 'cls'
+  evaluation_threshold: 'optimal_per_class'
+
+data:
+  dataset_name: 'NIH'
+  paths:
+    train_list_csv: 'data/NIH/train.csv'
+    val_list_csv: 'data/NIH/valid.csv'
+    train_image_dir: 'data/NIH/images/train/'
+    val_image_dir: 'data/NIH/images/val/'
+  num_workers: 2
+  chexpert_uncertainty_mode: 'ignore'
+
+finetune:
+  batch_size: 32
+  epochs: 80
+  use_amp: true
+
+  # Pretrained CDSP ViT path (make sure this is loaded in your script)
+  pretrained_cdsp_path: 'checkpoints/cdsp_pretrained/cdsp_pretrained_epoch_70.pth'
+
+  # Optimization
+  discriminative_lr: true
+  optimizer:
+    lr: 0.0001               # Base LR
+    backbone_lr: 0.00005     # Lower LR for pretrained ViT backbone
+    head_lr: 0.0002          # Higher LR for classification head
+    weight_decay: 0.01
+
+  # Strong regularization
+  use_cutmix: true
+  cutmix_prob: 0.3           # Slightly safer than 0.5
+  use_mixup: true
+  mixup_prob: 0.3            # Slightly safer than 0.5
+
+  label_smoothing_epsilon: 0.0  # Disable smoothing unless explicitly testing
+
+  # EMA for stability
+  use_ema: true
+  ema_decay: 0.9998
+
+  # Early stopping and checkpointing
+  save_freq: 5
+  freeze_backbone: false
+  unfreeze_epoch: 0
+  val_metric: 'auc_macro'
+
+  early_stopping:
+    patience: 15
+    delta: 0.0002
+    mode: max
+
+  scheduler:
+    type: "CosineAnnealingWarmRestarts"
+    T_0: 10
+    T_mult: 2
+    eta_min: 1e-7
+    verbose: true
+
+  loss:
+    loss_type: 'BCEWithLogitsLoss'
+    use_class_balancing: true
+
+  augmentations:
+    use_rand_augment: true
+    rand_augment_n: 3
+    rand_augment_m: 10
+
+logging:
+  log_dir: './results/logs/'
+
+results:
+  checkpoint_dir: 'results/checkpoints/finetuned/'
+  drive_backup_checkpoint_dir: 'checkpoints/Finetune/'
