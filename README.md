@@ -33,11 +33,23 @@ X-ray ─► patch embedding ─► [blocks 0–1] ─► ATS ─► [blocks 2�
 
 ## Results
 
-<!-- TODO(Abir): fill in from results/NIH_ViT_ATS_CDSP_Final_Evaluationtest.json,
-     NIH_baselines_summary.csv and NIH_ablation_summary.csv
-     (run: python scripts/summarize_results.py --results_dir results) -->
+Test set: official NIH ChestX-ray14 test split (14,162 images in this run), 14 labels, per-class optimal thresholds. Full logs are in [`notebooks/colab_experiment_log.ipynb`](notebooks/colab_experiment_log.ipynb).
 
-*Results table coming soon.* The models were trained for about 3 days on a Colab GPU; final test-set numbers (macro AUROC per model, per-class AUROC, ablations) will be added here.
+**Main model (ViT-B/16 + ATS + CDSP pretraining):**
+
+| Metric | Value |
+|---|---|
+| Macro AUROC | **0.628** (95% CI 0.595 to 0.662) |
+| Micro AUROC | 0.775 |
+| Best per-class AUROC | 0.763 (Edema) |
+| Macro F1 | 0.128 |
+
+**Honest status.** This model is below published results on this dataset: standard DenseNet-121 baselines such as CheXNet report around 0.80 to 0.84 macro AUROC. My own baselines (ResNet-50, DenseNet-121, ViT-B/16) and the ablations ended at about 0.51 macro AUROC, which is chance level. That points to a bug in the baseline and ablation training pipeline (most likely label or path alignment, or the short 3 to 7 epoch runs), not to a real advantage of ATS or CDSP. So these runs **do not** show that ATS or CDSP helps.
+
+Next steps:
+1. Debug the baseline pipeline until an ImageNet-pretrained DenseNet-121 reaches the expected ~0.80 macro AUROC.
+2. Rerun the ablations with the same training budget as the main model.
+3. Only then compare ATS and CDSP against the baselines.
 
 ## Project structure
 
@@ -54,6 +66,8 @@ New-VIT/
 │   ├── evaluation/           # metrics, statistical tests, test-set and cross-dataset evaluation
 │   ├── visualizations/       # attention maps, Grad-CAM, ROC curves, t-SNE, training curves
 │   └── utils.py
+├── notebooks/
+│   └── colab_experiment_log.ipynb   # the Colab runs with all training/evaluation logs
 ├── scripts/
 │   ├── run_all_visualizations.py
 │   └── summarize_results.py
