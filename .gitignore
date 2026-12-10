@@ -19,3 +19,7 @@ runs/
 .DS_Store
 .vscode/
 .idea/
+
+# Log files written at runtime
+logs/
+*.log
